@@ -12,6 +12,11 @@ data/raw/*
 data/storage/*
 !data/storage/.gitkeep
 
+# Python packaging artifacts
+*.egg-info/
+build/
+dist/
+
 # Frontend
 frontend/node_modules/
 frontend/dist/

@@ -33,8 +33,8 @@ class Settings(BaseSettings):
     ollama_temperature: float = 0.1
 
     # CPU Embedding
-    embed_model: str = "intfloat/multilingual-e5-small"
-
+    embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    
     # Payment (VietQR)
     vietqr_bank_id: str = "MB"
     vietqr_account_no: str = "0123456789"
