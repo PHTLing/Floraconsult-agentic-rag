@@ -1,0 +1,58 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Tự động xác định thư mục gốc dự án bất kể chạy script từ đâu
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ROOT_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Server
+    app_env: str = "development"
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:3000,http://localhost:5173"
+
+    # Paths
+    raw_catalog_path: Path = ROOT_DIR / "data" / "raw" / "database_hoa_v2.json"
+    storage_dir: Path = ROOT_DIR / "data" / "storage"
+    sqlite_db_path: Path = ROOT_DIR / "data" / "storage" / "flora.db"
+    checkpoint_db_path: Path = ROOT_DIR / "data" / "storage" / "checkpoints.db"
+    chroma_dir: Path = ROOT_DIR / "data" / "storage" / "chroma_db"
+    chroma_collection: str = "flower_catalog_v2"
+
+    # LLM
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    ollama_num_ctx: int = 4096
+    ollama_temperature: float = 0.1
+
+    # CPU Embedding
+    embed_model: str = "intfloat/multilingual-e5-small"
+
+    # Payment (VietQR)
+    vietqr_bank_id: str = "MB"
+    vietqr_account_no: str = "0123456789"
+    vietqr_account_name: str = "FLORACONSULT SHOP"
+    vietqr_template: str = "compact2"
+    payment_webhook_secret: str = "change-me-in-production"
+
+    # Operations
+    order_hold_minutes: int = 15
+    shop_hotline: str = "0901234567"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def ensure_directories(self) -> None:
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.chroma_dir.mkdir(parents=True, exist_ok=True)
+
+
+settings = Settings()
