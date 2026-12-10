@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+
+# Dữ liệu runtime & catalog thật
+data/raw/*
+!data/raw/.gitkeep
+data/storage/*
+!data/storage/.gitkeep
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+.DS_Store
