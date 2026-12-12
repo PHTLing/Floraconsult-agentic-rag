@@ -38,6 +38,10 @@ def calculate_shipping_quote(
         else max_prep_minutes + zone_cfg["eta_minutes"]
     )
 
+    notes: list[str] = [
+        f"{zone_cfg['label']} ({'Hỏa tốc' if is_express else 'Tiêu chuẩn'})"
+    ]
+
     # Phụ phí giờ cao điểm (11:00-13:00 và 17:00-19:30)
     peak_surcharge = 0
     try:
@@ -45,6 +49,7 @@ def calculate_shipping_quote(
         total_mins = hour * 60 + minute
         if (660 <= total_mins <= 780) or (1020 <= total_mins <= 1170):
             peak_surcharge = 15_000
+            notes.append("Phụ phí giờ cao điểm +15.000đ")
     except Exception:
         pass
 
@@ -54,6 +59,15 @@ def calculate_shipping_quote(
         discount = min(base_fee, zone_cfg["standard_fee"])
 
     final_fee = max(0, base_fee + peak_surcharge - discount)
+
+    if discount > 0:
+        if final_fee == 0:
+            notes.append("Miễn phí vận chuyển")
+        else:
+            discount_fmt = f"{discount:,}".replace(",", ".")
+            notes.append(f"Hỗ trợ phí ship -{discount_fmt}đ")
+
+    shipping_note = " • ".join(notes)
 
     return ShippingQuote(
         zone_code=zone_code,
@@ -65,8 +79,8 @@ def calculate_shipping_quote(
         discount=discount,
         final_fee=final_fee,
         eta_minutes=eta_minutes,
+        note=shipping_note,
     )
-
 
 def create_vietqr_payment(
     conn: sqlite3.Connection,

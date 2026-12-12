@@ -55,8 +55,21 @@ class OrderDraft(BaseModel):
     delivery_type: Literal["STANDARD", "EXPRESS"] = "STANDARD"
     payment_method: Literal["VIETQR", "COD"] = "VIETQR"
     card_message: str = ""
+    is_preorder: bool = False
     items: list[OrderItemInput] = Field(default_factory=list)
 
+class PreorderImportPlanItem(BaseModel):
+    import_by_date: str
+    delivery_date: str
+    material_code: str
+    material_name: str
+    unit: str
+    total_qty_needed: int
+    confirmed_paid_qty: int
+    pending_payment_qty: int
+    current_free_stock: int
+    net_qty_to_import: int
+    order_ids: list[str]
 
 class ShippingQuote(BaseModel):
     zone_code: str
@@ -68,6 +81,7 @@ class ShippingQuote(BaseModel):
     discount: int = 0
     final_fee: int
     eta_minutes: int
+    note: str = ""
 
 
 class PaymentInstruction(BaseModel):

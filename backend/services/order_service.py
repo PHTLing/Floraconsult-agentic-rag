@@ -1,21 +1,26 @@
 from __future__ import annotations
 
-import time
+import inspect
+import sqlite3
 import uuid
+from datetime import datetime, timedelta
 
+from backend.core.config import settings
 from backend.db.sqlite import db_session
-from backend.domain.parsers_vi import parse_date_vi, parse_phone_vi, parse_time_vi
+from backend.domain.parsers_vi import get_days_until_delivery, parse_phone_vi
 from backend.domain.schemas import OrderDraft
 from backend.services.crm_aftercare_service import (
-    record_confirmed_order_crm,
-    schedule_order_aftercare,
+    schedule_aftercare_tasks,
+    update_customer_stats_on_paid,
     upsert_customer,
 )
 from backend.services.inventory_service import (
-    commit_inventory_deduction,
-    default_hold_expiry,
-    release_order_reservation,
-    reserve_items_for_order,
+    cancel_preorder_procurement,
+    check_items_availability,
+    commit_order_materials,
+    register_preorder_procurement,
+    release_order_materials,
+    reserve_order_materials,
 )
 from backend.services.shipping_payment_service import (
     calculate_shipping_quote,
@@ -23,121 +28,186 @@ from backend.services.shipping_payment_service import (
 )
 
 
+def _generate_payment_payload(
+    conn: sqlite3.Connection, order_id: str, total_amount: int, hold_expires: str
+) -> dict:
+    sig = inspect.signature(create_vietqr_payment)
+    kwargs = {}
+    for pname in sig.parameters:
+        if pname == "conn":
+            kwargs["conn"] = conn
+        elif pname == "order_id":
+            kwargs["order_id"] = order_id
+        elif pname == "amount":
+            kwargs["amount"] = total_amount
+        elif pname == "expires_at":
+            kwargs["expires_at"] = hold_expires
+
+    raw = create_vietqr_payment(**kwargs)
+    if hasattr(raw, "model_dump"):
+        raw = raw.model_dump()
+    elif not isinstance(raw, dict):
+        raw = {}
+
+    # Nếu create_vietqr_payment đã tự INSERT vào bảng payments thì lấy lại bản ghi đó
+    existing = conn.execute(
+        """
+        SELECT payment_id, order_id, amount, transfer_content, qr_url, status, expires_at
+        FROM payments WHERE order_id = ?
+        """,
+        (order_id,),
+    ).fetchone()
+
+    if existing:
+        if not existing["expires_at"]:
+            conn.execute(
+                "UPDATE payments SET expires_at = ? WHERE order_id = ?",
+                (hold_expires, order_id),
+            )
+        row_dict = dict(existing)
+        row_dict["expires_at"] = row_dict.get("expires_at") or hold_expires
+        return row_dict
+
+    payload = {
+        "payment_id": raw.get("payment_id") or f"PAY-{uuid.uuid4().hex[:8].upper()}",
+        "order_id": order_id,
+        "amount": int(raw.get("amount", total_amount)),
+        "transfer_content": raw.get("transfer_content") or raw.get("description") or f"THANHTOAN {order_id}",
+        "qr_url": raw.get("qr_url", ""),
+        "status": raw.get("status", "PENDING"),
+        "expires_at": raw.get("expires_at") or hold_expires,
+    }
+    conn.execute(
+        """
+        INSERT INTO payments (payment_id, order_id, provider, amount, transfer_content, qr_url, status, expires_at)
+        VALUES (?, ?, 'VIETQR', ?, ?, ?, 'PENDING', ?)
+        """,
+        (
+            payload["payment_id"],
+            order_id,
+            total_amount,
+            payload["transfer_content"],
+            payload["qr_url"],
+            hold_expires,
+        ),
+    )
+    return payload
+
+
 def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
-    """
-    Quy trình tạo đơn nguyên tử (Atomic Transaction):
-    1. Validate thông tin & ngày/giờ/SĐT
-    2. Lấy giá chuẩn từ DB + tính phí ship hỏa tốc
-    3. Khóa giữ chỗ nguyên liệu kho hoa tươi
-    4. Cập nhật CRM khách hàng
-    5. Tạo đơn + sinh mã thanh toán VietQR (hoặc xác nhận COD)
-    """
+    clean_phone, phone_err = parse_phone_vi(draft.phone)
+    if phone_err or not clean_phone:
+        return {"success": False, "error": phone_err or "Số điện thoại không hợp lệ"}
+
     if not draft.items:
-        return {"success": False, "error": "Đơn hàng chưa có mẫu hoa nào."}
+        return {"success": False, "error": "Giỏ hàng đang trống."}
 
-    phone, phone_err = parse_phone_vi(draft.phone)
-    if phone_err or not phone:
-        return {"success": False, "error": phone_err}
+    avail = check_items_availability(draft.items)
+    is_preorder = bool(draft.is_preorder)
+    payment_method = draft.payment_method
 
-    delivery_date, date_err = parse_date_vi(draft.delivery_date)
-    if date_err or not delivery_date:
-        return {"success": False, "error": date_err}
+    if not avail["all_in_stock"]:
+        days_ahead = get_days_until_delivery(draft.delivery_date)
+        if days_ahead is None or days_ahead < settings.preorder_min_days:
+            first_short = avail["shortages"][0]
+            return {
+                "success": False,
+                "error": (
+                    f"Mẫu '{first_short['flower_name']}' hiện chỉ còn {first_short['available_qty']} "
+                    f"sản phẩm trong kho (cần {first_short['requested_qty']}). "
+                    f"Đơn đặt trước nhập hoa mới yêu cầu ngày giao cách hôm nay ít nhất {settings.preorder_min_days} ngày."
+                ),
+            }
+        is_preorder = True
+        payment_method = "VIETQR"
 
-    delivery_time, time_err = parse_time_vi(draft.delivery_time)
-    if time_err or not delivery_time:
-        return {"success": False, "error": time_err}
-
-    if not draft.customer_name or not draft.delivery_address:
-        return {"success": False, "error": "Thiếu tên người nhận hoặc địa chỉ giao hàng."}
-
-    order_id = f"FLORA-{int(time.time())}-{uuid.uuid4().hex[:4].upper()}"
+    order_id = f"FLORA-{datetime.now().strftime('%y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    hold_expires = (datetime.now() + timedelta(minutes=settings.order_hold_minutes)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
 
     with db_session(immediate=True) as conn:
-        # 1. Lấy giá thực tế từ catalog và tính subtotal
         subtotal = 0
         max_prep = 30
         resolved_items = []
-        for item in draft.items:
-            flower = conn.execute(
-                "SELECT id, name, price, prep_minutes FROM flowers WHERE id = ? AND is_active = 1",
-                (item.flower_id,),
-            ).fetchone()
-            if not flower:
-                return {"success": False, "error": f"Mẫu hoa '{item.flower_name}' hiện ngừng kinh doanh."}
 
-            unit_price = int(flower["price"])
-            line_total = unit_price * item.quantity
+        for item in draft.items:
+            row = conn.execute(
+                "SELECT id, name, price, prep_minutes, is_active FROM flowers WHERE id = ?",
+                (str(item.flower_id),),
+            ).fetchone()
+            if not row or not row["is_active"]:
+                raise ValueError(f"Sản phẩm '{item.flower_name}' hiện không khả dụng.")
+
+            unit_price = int(row["price"])
+            line_total = unit_price * int(item.quantity)
             subtotal += line_total
-            max_prep = max(max_prep, int(flower["prep_minutes"] or 45))
+            max_prep = max(max_prep, int(row["prep_minutes"]))
             resolved_items.append(
                 {
-                    "flower_id": str(flower["id"]),
-                    "flower_name": flower["name"],
+                    "flower_id": str(row["id"]),
+                    "flower_name": row["name"],
+                    "quantity": int(item.quantity),
                     "unit_price": unit_price,
-                    "quantity": item.quantity,
                     "line_total": line_total,
                 }
             )
 
-        # 2. Tính phí giao hàng
-        shipping = calculate_shipping_quote(
+        quote = calculate_shipping_quote(
             address=draft.delivery_address,
             delivery_type=draft.delivery_type,
-            delivery_time=delivery_time,
+            delivery_time=draft.delivery_time,
             subtotal=subtotal,
             max_prep_minutes=max_prep,
         )
-        total_amount = subtotal + shipping.final_fee
+        total_amount = subtotal + quote.final_fee
 
-        # 3. Upsert khách hàng
-        upsert_customer(conn, phone=phone, full_name=draft.customer_name.strip(), address=draft.delivery_address.strip())
+        upsert_customer(
+            conn=conn,
+            phone=clean_phone,
+            full_name=draft.customer_name,
+            address=draft.delivery_address,
+        )
 
-        # 4. Giữ chỗ nguyên liệu hoa tươi trong kho
-        reserved_ok, stock_err = reserve_items_for_order(conn, order_id, draft.items)
-        if not reserved_ok:
-            raise ValueError(stock_err or "Kho hoa tươi không đủ nguyên liệu.")
+        if is_preorder:
+            register_preorder_procurement(conn, order_id, draft.items, draft.delivery_date)
+        else:
+            reserve_order_materials(conn, order_id, draft.items)
 
-        is_cod = draft.payment_method == "COD"
+        is_cod = payment_method == "COD"
         order_status = "CONFIRMED" if is_cod else "PENDING_PAYMENT"
-        hold_expires = None if is_cod else default_hold_expiry()
+        payment_status = "COD_UNPAID" if is_cod else "UNPAID"
 
-        # 5. Lưu đơn hàng & chi tiết
         conn.execute(
             """
             INSERT INTO orders (
                 order_id, session_id, phone, customer_name, delivery_address,
-                shipping_zone, delivery_type, delivery_date, delivery_time, card_message,
-                subtotal, shipping_fee, discount_amount, total_amount,
-                payment_method, payment_status, order_status, hold_expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?)
+                shipping_zone, delivery_type, delivery_date, delivery_time,
+                card_message, subtotal, shipping_fee, total_amount,
+                payment_method, payment_status, order_status, is_preorder, hold_expires_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id,
                 session_id,
-                phone,
-                draft.customer_name.strip(),
-                draft.delivery_address.strip(),
-                shipping.zone_code,
-                draft.delivery_type,
-                delivery_date,
-                delivery_time,
-                draft.card_message.strip(),
+                clean_phone,
+                draft.customer_name,
+                draft.delivery_address,
+                quote.zone_label,
+                quote.delivery_type,
+                draft.delivery_date,
+                draft.delivery_time,
+                draft.card_message,
                 subtotal,
-                shipping.final_fee,
-                shipping.discount,
+                quote.final_fee,
                 total_amount,
-                draft.payment_method,
+                payment_method,
+                payment_status,
                 order_status,
-                hold_expires,
+                1 if is_preorder else 0,
+                None if is_cod else hold_expires,
             ),
-        )
-
-        conn.executemany(
-            """
-            INSERT INTO order_items (order_id, flower_id, flower_name, unit_price, quantity, line_total)
-            VALUES (:order_id, :flower_id, :flower_name, :unit_price, :quantity, :line_total)
-            """,
-            [{"order_id": order_id, **it} for it in resolved_items],
         )
 
         conn.execute(
@@ -145,159 +215,204 @@ def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
             INSERT INTO order_status_logs (order_id, from_status, to_status, note)
             VALUES (?, NULL, ?, ?)
             """,
-            (order_id, order_status, "Tạo đơn qua FloraConsult AI"),
+            (
+                order_id,
+                order_status,
+                "Khởi tạo đơn đặt trước (>= 3 ngày)" if is_preorder else "Khởi tạo đơn hàng mới",
+            ),
         )
 
-        payment_info = None
-        if is_cod:
-            commit_inventory_deduction(conn, order_id)
-            record_confirmed_order_crm(
-                conn, phone, total_amount, [it["flower_name"] for it in resolved_items]
+        for it in resolved_items:
+            conn.execute(
+                """
+                INSERT INTO order_items (order_id, flower_id, flower_name, unit_price, quantity, line_total)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order_id,
+                    it["flower_id"],
+                    it["flower_name"],
+                    it["unit_price"],
+                    it["quantity"],
+                    it["line_total"],
+                ),
             )
-            schedule_order_aftercare(
-                conn, order_id, phone, draft.customer_name.strip(), delivery_date, delivery_time
+
+        payment_payload = None
+        if is_cod:
+            commit_order_materials(conn, order_id)
+            schedule_aftercare_tasks(
+                conn=conn,
+                order_id=order_id,
+                phone=clean_phone,
+                customer_name=draft.customer_name,
+                delivery_date=draft.delivery_date,
+                delivery_time=draft.delivery_time,
             )
         else:
-            payment_info = create_vietqr_payment(conn, order_id, total_amount, hold_expires or "")
+            payment_payload = _generate_payment_payload(
+                conn=conn,
+                order_id=order_id,
+                total_amount=total_amount,
+                hold_expires=hold_expires,
+            )
 
     return {
         "success": True,
         "order_id": order_id,
         "order_status": order_status,
+        "payment_method": payment_method,
+        "is_preorder": is_preorder,
         "subtotal": subtotal,
-        "shipping": shipping.model_dump(),
+        "shipping_fee": quote.final_fee,
+        "shipping_note": quote.note,
+        "eta_minutes": quote.eta_minutes,
         "total_amount": total_amount,
-        "items": resolved_items,
-        "payment": payment_info.model_dump() if payment_info else None,
+        "payment": payment_payload,
     }
 
 
-def confirm_payment_webhook(order_id: str, paid_amount: int, transaction_ref: str = "") -> dict:
-    """Webhook nhận thông báo chuyển khoản thành công -> chốt đơn, trừ kho thật & đặt lịch hậu mãi."""
+def confirm_payment_webhook(
+    transfer_content: str, amount: int, gateway_tx_id: str = ""
+) -> dict:
+    clean_content = transfer_content.strip().upper()
     with db_session(immediate=True) as conn:
-        order = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
-        if not order:
-            return {"success": False, "error": "Không tìm thấy đơn hàng."}
+        pay = conn.execute(
+            """
+            SELECT p.*, o.phone, o.customer_name, o.delivery_date, o.delivery_time,
+                   o.order_status, o.is_preorder
+            FROM payments p
+            JOIN orders o ON o.order_id = p.order_id
+            WHERE UPPER(p.transfer_content) = ?
+            """,
+            (clean_content,),
+        ).fetchone()
 
-        if order["payment_status"] == "PAID":
-            return {"success": True, "message": "Đơn hàng đã được thanh toán trước đó."}
+        if not pay:
+            return {"success": False, "error": "Không tìm thấy giao dịch khớp nội dung chuyển khoản."}
 
-        if paid_amount < int(order["total_amount"]):
-            return {"success": False, "error": "Số tiền chuyển khoản chưa đủ giá trị đơn hàng."}
+        if pay["status"] == "PAID":
+            return {"success": True, "order_id": pay["order_id"], "message": "Giao dịch đã được ghi nhận trước đó."}
 
-        if order["order_status"] == "CANCELLED":
-            return {"success": False, "error": "Đơn hàng đã bị hủy do quá hạn giữ chỗ."}
+        if int(amount) < int(pay["amount"]):
+            return {"success": False, "error": f"Số tiền chuyển ({amount}) nhỏ hơn giá trị đơn ({pay['amount']})."}
+
+        oid = pay["order_id"]
+        prev_status = pay["order_status"]
+        if not pay["is_preorder"]:
+            commit_order_materials(conn, oid)
 
         conn.execute(
             """
             UPDATE payments
-            SET status = 'PAID', transaction_ref = ?, paid_at = datetime('now', 'localtime')
-            WHERE order_id = ?
+            SET status = 'PAID', paid_at = datetime('now', 'localtime'), transaction_ref = ?
+            WHERE payment_id = ?
             """,
-            (transaction_ref, order_id),
+            (gateway_tx_id, pay["payment_id"]),
         )
         conn.execute(
             """
             UPDATE orders
-            SET payment_status = 'PAID', order_status = 'CONFIRMED',
-                hold_expires_at = NULL, updated_at = datetime('now', 'localtime')
+            SET payment_status = 'PAID',
+                order_status = 'CONFIRMED',
+                updated_at = datetime('now', 'localtime')
             WHERE order_id = ?
             """,
-            (order_id,),
+            (oid,),
         )
         conn.execute(
             """
             INSERT INTO order_status_logs (order_id, from_status, to_status, note)
-            VALUES (?, 'PENDING_PAYMENT', 'CONFIRMED', ?)
+            VALUES (?, ?, 'CONFIRMED', ?)
             """,
-            (order_id, f"Thanh toán VietQR thành công ({transaction_ref})"),
+            (oid, prev_status, f"Xác nhận thanh toán VietQR (TX: {gateway_tx_id or 'N/A'})"),
+        )
+        update_customer_stats_on_paid(conn, pay["phone"], int(pay["amount"]))
+        schedule_aftercare_tasks(
+            conn=conn,
+            order_id=oid,
+            phone=pay["phone"],
+            customer_name=pay["customer_name"],
+            delivery_date=pay["delivery_date"],
+            delivery_time=pay["delivery_time"],
         )
 
-        commit_inventory_deduction(conn, order_id)
-
-        items = conn.execute(
-            "SELECT flower_name FROM order_items WHERE order_id = ?",
-            (order_id,),
-        ).fetchall()
-        record_confirmed_order_crm(
-            conn,
-            order["phone"],
-            int(order["total_amount"]),
-            [r["flower_name"] for r in items],
-        )
-        schedule_order_aftercare(
-            conn,
-            order_id,
-            order["phone"],
-            order["customer_name"],
-            order["delivery_date"],
-            order["delivery_time"],
-        )
-
-    return {"success": True, "order_id": order_id, "order_status": "CONFIRMED"}
-
-
-def get_order_tracking(order_id: str | None = None, phone: str | None = None) -> list[dict]:
-    with db_session() as conn:
-        if order_id:
-            rows = conn.execute(
-                "SELECT * FROM orders WHERE UPPER(order_id) = UPPER(?)",
-                (order_id.strip(),),
-            ).fetchall()
-        elif phone:
-            clean_phone, _ = parse_phone_vi(phone)
-            rows = conn.execute(
-                "SELECT * FROM orders WHERE phone = ? ORDER BY created_at DESC LIMIT 5",
-                (clean_phone or phone,),
-            ).fetchall()
-        else:
-            return []
-
-        results = []
-        for r in rows:
-            data = dict(r)
-            items = conn.execute(
-                "SELECT flower_id, flower_name, unit_price, quantity, line_total FROM order_items WHERE order_id = ?",
-                (r["order_id"],),
-            ).fetchall()
-            payment = conn.execute(
-                "SELECT status, qr_url, transfer_content FROM payments WHERE order_id = ?",
-                (r["order_id"],),
-            ).fetchone()
-            data["items"] = [dict(i) for i in items]
-            data["payment"] = dict(payment) if payment else None
-            results.append(data)
-        return results
+    return {"success": True, "order_id": oid, "status": "CONFIRMED"}
 
 
 def cancel_order(order_id: str, reason: str = "Khách yêu cầu hủy đơn") -> dict:
+    oid = order_id.strip().upper()
     with db_session(immediate=True) as conn:
-        order = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+        order = conn.execute(
+            "SELECT order_id, order_status, is_preorder FROM orders WHERE order_id = ?", (oid,)
+        ).fetchone()
         if not order:
-            return {"success": False, "error": "Không tìm thấy đơn hàng."}
-        if order["order_status"] in {"SHIPPING", "DELIVERED", "CANCELLED"}:
-            return {"success": False, "error": f"Không thể hủy đơn ở trạng thái {order['order_status']}."}
+            return {"success": False, "error": f"Không tìm thấy đơn hàng {oid}."}
 
-        if order["order_status"] == "PENDING_PAYMENT":
-            release_order_reservation(conn, order_id, reason=reason)
+        prev_status = order["order_status"]
+        if prev_status in {"DELIVERING", "COMPLETED", "CANCELLED"}:
+            return {
+                "success": False,
+                "error": f"Đơn {oid} đang ở trạng thái '{prev_status}', không thể tự hủy.",
+            }
+
+        if order["is_preorder"]:
+            cancel_preorder_procurement(conn, oid, reason)
+        else:
+            release_order_materials(conn, oid, reason)
 
         conn.execute(
             """
             UPDATE orders
-            SET order_status = 'CANCELLED', updated_at = datetime('now', 'localtime')
+            SET order_status = 'CANCELLED',
+                updated_at = datetime('now', 'localtime')
             WHERE order_id = ?
             """,
-            (order_id,),
-        )
-        conn.execute(
-            "UPDATE aftercare_tasks SET status = 'CANCELLED' WHERE order_id = ? AND status = 'PENDING'",
-            (order_id,),
+            (oid,),
         )
         conn.execute(
             """
             INSERT INTO order_status_logs (order_id, from_status, to_status, note)
             VALUES (?, ?, 'CANCELLED', ?)
             """,
-            (order_id, order["order_status"], reason),
+            (oid, prev_status, reason),
         )
-    return {"success": True, "order_id": order_id, "order_status": "CANCELLED"}
+        conn.execute(
+            "UPDATE payments SET status = 'CANCELLED' WHERE order_id = ? AND status = 'PENDING'",
+            (oid,),
+        )
+
+    return {"success": True, "order_id": oid, "status": "CANCELLED"}
+
+
+def get_order_tracking(order_id: str | None = None, phone: str | None = None) -> list[dict]:
+    with db_session(immediate=False) as conn:
+        if order_id:
+            rows = conn.execute(
+                "SELECT * FROM orders WHERE UPPER(order_id) = ? ORDER BY created_at DESC",
+                (order_id.strip().upper(),),
+            ).fetchall()
+        elif phone:
+            clean_p, _ = parse_phone_vi(phone)
+            rows = conn.execute(
+                "SELECT * FROM orders WHERE phone = ? ORDER BY created_at DESC LIMIT 5",
+                (clean_p or phone.strip(),),
+            ).fetchall()
+        else:
+            return []
+
+        results = []
+        for r in rows:
+            item_rows = conn.execute(
+                "SELECT flower_name, quantity, unit_price, line_total FROM order_items WHERE order_id = ?",
+                (r["order_id"],),
+            ).fetchall()
+            pay_row = conn.execute(
+                "SELECT payment_id, amount, transfer_content, qr_url, status, expires_at FROM payments WHERE order_id = ?",
+                (r["order_id"],),
+            ).fetchone()
+            d = dict(r)
+            d["items"] = [dict(x) for x in item_rows]
+            d["payment"] = dict(pay_row) if pay_row else None
+            results.append(d)
+        return results

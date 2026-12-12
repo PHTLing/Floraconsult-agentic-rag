@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import sqlite3
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+
+from backend.agent.nodes import (
+    checkout_node,
+    customer_profile_node,
+    detail_node,
+    fallback_node,
+    order_tracking_node,
+    search_node,
+    smalltalk_node,
+)
+from backend.agent.router import intent_classifier_node, route_by_intent
+from backend.agent.state import AgentState
+from backend.core.config import settings
+
+
+def build_agent_graph():
+    settings.ensure_directories()
+    conn = sqlite3.connect(str(settings.checkpoint_db_path), check_same_thread=False)
+    conn.execute("PRAGMA journal_mode = WAL;")
+    checkpointer = SqliteSaver(conn)
+
+    workflow = StateGraph(AgentState)
+    workflow.add_node("intent_classifier", intent_classifier_node)
+    workflow.add_node("search_flower", search_node)
+    workflow.add_node("flower_detail", detail_node)
+    workflow.add_node("checkout", checkout_node)
+    workflow.add_node("order_tracking", order_tracking_node)
+    workflow.add_node("customer_profile", customer_profile_node)
+    workflow.add_node("smalltalk", smalltalk_node)
+    workflow.add_node("fallback", fallback_node)
+
+    workflow.add_edge(START, "intent_classifier")
+    workflow.add_conditional_edges(
+        "intent_classifier",
+        route_by_intent,
+        {
+            "search_flower": "search_flower",
+            "flower_detail": "flower_detail",
+            "checkout": "checkout",
+            "order_tracking": "order_tracking",
+            "customer_profile": "customer_profile",
+            "smalltalk": "smalltalk",
+            "fallback": "fallback",
+        },
+    )
+
+    for node_name in [
+        "search_flower",
+        "flower_detail",
+        "checkout",
+        "order_tracking",
+        "customer_profile",
+        "smalltalk",
+        "fallback",
+    ]:
+        workflow.add_edge(node_name, END)
+
+    return workflow.compile(checkpointer=checkpointer)
+
+
+agent_graph = build_agent_graph()

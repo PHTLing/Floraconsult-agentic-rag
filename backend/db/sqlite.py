@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -83,7 +85,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     material_code TEXT NOT NULL,
     order_id TEXT,
-    movement_type TEXT NOT NULL, -- RESTOCK | RESERVE | RELEASE | DEDUCT | SPOILAGE
+    movement_type TEXT NOT NULL, -- RESTOCK | RESERVE | RELEASE | DEDUCT | SPOILAGE | PREORDER
     qty_change INTEGER NOT NULL,
     note TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -115,7 +117,7 @@ CREATE TABLE IF NOT EXISTS customer_occasions (
     FOREIGN KEY (phone) REFERENCES customers(phone) ON DELETE CASCADE
 );
 
--- 4. REAL-TIME ORDERS & PAYMENTS
+-- 4. REAL-TIME ORDERS, PAYMENTS & PRE-ORDER PROCUREMENT
 CREATE TABLE IF NOT EXISTS orders (
     order_id TEXT PRIMARY KEY,
     session_id TEXT DEFAULT '',
@@ -132,8 +134,9 @@ CREATE TABLE IF NOT EXISTS orders (
     discount_amount INTEGER NOT NULL DEFAULT 0,
     total_amount INTEGER NOT NULL DEFAULT 0,
     payment_method TEXT NOT NULL DEFAULT 'VIETQR', -- VIETQR | COD
-    payment_status TEXT NOT NULL DEFAULT 'UNPAID', -- UNPAID | PAID | REFUNDED
+    payment_status TEXT NOT NULL DEFAULT 'UNPAID', -- UNPAID | COD_UNPAID | PAID | EXPIRED | REFUNDED
     order_status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT',
+    is_preorder INTEGER NOT NULL DEFAULT 0, -- 0: giao từ kho sẵn | 1: đặt trước >= 3 ngày
     hold_expires_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
@@ -161,8 +164,9 @@ CREATE TABLE IF NOT EXISTS payments (
     amount INTEGER NOT NULL,
     transfer_content TEXT NOT NULL,
     qr_url TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING | PAID | EXPIRED
+    status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING | PAID | EXPIRED | CANCELLED
     transaction_ref TEXT DEFAULT '',
+    expires_at TEXT,
     paid_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
@@ -177,6 +181,24 @@ CREATE TABLE IF NOT EXISTS order_status_logs (
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS preorder_import_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    material_code TEXT NOT NULL,
+    qty_needed INTEGER NOT NULL,
+    delivery_date TEXT NOT NULL, -- YYYY-MM-DD
+    import_by_date TEXT NOT NULL, -- YYYY-MM-DD (ngày giao - 1 ngày)
+    status TEXT NOT NULL DEFAULT 'PENDING_IMPORT', -- PENDING_IMPORT | IMPORTED | CANCELLED
+    note TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+    FOREIGN KEY (material_code) REFERENCES flower_materials(material_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_preorder_import_status_date
+ON preorder_import_requests(status, import_by_date);
 
 -- 5. AFTERCARE QUEUE
 CREATE TABLE IF NOT EXISTS aftercare_tasks (
@@ -223,5 +245,14 @@ def db_session(db_path: Path | None = None, immediate: bool = False) -> Iterator
 
 
 def init_db(db_path: Path | None = None) -> None:
-    with db_session(db_path) as conn:
+    with db_session(db_path, immediate=True) as conn:
         conn.executescript(SCHEMA_SQL)
+
+        # Migration tự động cho file flora.db đã tạo trước đó
+        order_cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+        if "is_preorder" not in order_cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN is_preorder INTEGER NOT NULL DEFAULT 0;")
+
+        pay_cols = {r["name"] for r in conn.execute("PRAGMA table_info(payments)").fetchall()}
+        if "expires_at" not in pay_cols:
+            conn.execute("ALTER TABLE payments ADD COLUMN expires_at TEXT;")

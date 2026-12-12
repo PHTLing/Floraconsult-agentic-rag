@@ -43,8 +43,12 @@ class Settings(BaseSettings):
     payment_webhook_secret: str = "change-me-in-production"
 
     # Operations
-    order_hold_minutes: int = 15
+    order_hold_minutes: int = 30
     shop_hotline: str = "0901234567"
+
+    preorder_min_days: int = 3
+    staff_api_key: str = "flora-staff-key"
+    admin_api_key: str = "flora-admin-key"
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -52,6 +56,7 @@ class Settings(BaseSettings):
 
     def ensure_directories(self) -> None:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_db_path.parent.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
 
 
