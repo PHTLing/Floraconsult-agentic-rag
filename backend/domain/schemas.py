@@ -82,6 +82,12 @@ class ShippingQuote(BaseModel):
     final_fee: int
     eta_minutes: int
     note: str = ""
+    is_deliverable: bool = True
+    reject_reason: str = ""
+    needs_address_clarification: bool = False
+    formatted_address: str = ""
+    distance_km: float | None = None
+    provider: str = "offline"
 
 
 class PaymentInstruction(BaseModel):

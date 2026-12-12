@@ -49,7 +49,6 @@ def _generate_payment_payload(
     elif not isinstance(raw, dict):
         raw = {}
 
-    # Nếu create_vietqr_payment đã tự INSERT vào bảng payments thì lấy lại bản ghi đó
     existing = conn.execute(
         """
         SELECT payment_id, order_id, amount, transfer_content, qr_url, status, expires_at
@@ -160,6 +159,12 @@ def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
             subtotal=subtotal,
             max_prep_minutes=max_prep,
         )
+        if not quote.is_deliverable:
+            return {
+                "success": False,
+                "error": quote.reject_reason or "Địa chỉ giao hàng nằm ngoài khu vực phục vụ của tiệm.",
+            }
+
         total_amount = subtotal + quote.final_fee
 
         upsert_customer(
@@ -266,6 +271,8 @@ def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
         "subtotal": subtotal,
         "shipping_fee": quote.final_fee,
         "shipping_note": quote.note,
+        "distance_km": quote.distance_km,
+        "formatted_address": quote.formatted_address,
         "eta_minutes": quote.eta_minutes,
         "total_amount": total_amount,
         "payment": payment_payload,

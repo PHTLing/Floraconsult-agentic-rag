@@ -309,7 +309,7 @@ if __name__ == "__main__":
 
     try:
         with instrument_ollama(rec):
-            run_automated_scenarios(sid, rec, log_ui)
+            # run_automated_scenarios(sid, rec, log_ui)
             run_interactive_cli(sid, rec, log_ui)
     finally:
         log_ui.finalize()

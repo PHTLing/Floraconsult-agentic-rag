@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     vietqr_template: str = "compact2"
     payment_webhook_secret: str = "change-me-in-production"
 
+    # Shipping & Map API (Goong Maps -> OpenStreetMap Fallback -> Offline Zone)
+    goong_api_key: str = ""
+    shop_address: str = "2/24F Đường Cao Thắng, Phường 5, Quận 3, TP. Hồ Chí Minh"
+    shop_lat: float = 10.769300
+    shop_lng: float = 106.683650
+    shop_city: str = "TP. Hồ Chí Minh"
+    max_delivery_km: float = 25.0
+    shipping_cache_ttl_days: int = 30
+    map_api_timeout_sec: float = 4.0
+
     # Operations
     order_hold_minutes: int = 30
     shop_hotline: str = "0901234567"

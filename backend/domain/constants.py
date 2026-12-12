@@ -92,4 +92,32 @@ SHIPPING_ZONES: dict[str, dict] = {
     },
 }
 
+OUTSIDE_PROVINCES_ASCII = [
+    "an giang", "ba ria", "vung tau", "bac giang", "bac kan", "bac lieu", "bac ninh",
+    "ben tre", "binh dinh", "binh duong", "binh phuoc", "binh thuan", "ca mau",
+    "can tho", "cao bang", "da nang", "dak lak", "dak nong", "dien bien", "dong nai",
+    "bien hoa", "dong thap", "gia lai", "ha giang", "ha nam", "ha noi", "ha tinh",
+    "hai duong", "hai phong", "hau giang", "hoa binh", "hung yen", "khanh hoa",
+    "nha trang", "kien giang", "phu quoc", "kon tum", "lai chau", "lam dong",
+    "da lat", "lang son", "lao cai", "long an", "tan an", "nam dinh", "nghe an",
+    "vinh", "ninh binh", "ninh thuan", "phan rang", "phu tho", "phu yen",
+    "quang binh", "quang nam", "hoi an", "quang ngai", "quang ninh", "ha long",
+    "quang tri", "soc trang", "son la", "tay ninh", "thai binh", "thai nguyen",
+    "thanh hoa", "thua thien hue", "hue", "tien giang", "my tho", "tra vinh",
+    "tuyen quang", "vinh long", "vinh phuc", "yen bai",
+]
+
+# Quận/Huyện & từ khóa xác định chắc chắn thuộc TP.HCM
+HCMC_DISTRICT_CITY_ASCII = [
+    "quan 1", "quan 2", "quan 3", "quan 4", "quan 5", "quan 6",
+    "quan 7", "quan 8", "quan 9", "quan 10", "quan 11", "quan 12",
+    "thu duc", "binh thanh", "go vap", "tan binh", "tan phu", "phu nhuan", "binh tan",
+    "hoc mon", "cu chi", "binh chanh", "nha be", "can gio",
+    "tp hcm", "tphcm", "ho chi minh", "sai gon",
+]
+
+HCMC_AREA_MARKERS_ASCII = HCMC_DISTRICT_CITY_ASCII + [
+    "phuong ", "xa ", "thi tran ",
+]
+
 FREE_SHIPPING_THRESHOLD = 1_500_000  # Miễn phí ship tiêu chuẩn cho đơn từ 1.5tr

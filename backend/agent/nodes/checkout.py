@@ -117,6 +117,12 @@ def _extract_fields_rule_based(text: str, current_draft: dict) -> dict[str, Any]
             text.strip(),
             flags=re.IGNORECASE,
         )
+    if not addr_match:
+        addr_match = re.search(
+            r"\bgiao\s+(\d+[a-zA-Z0-9/\-]*\s+[^;\n]+)$",
+            text.strip(),
+            flags=re.IGNORECASE,
+        )
 
     if addr_match:
         raw_addr = addr_match.group(1).strip()
@@ -286,6 +292,9 @@ def _build_review_message(draft: dict) -> str:
         subtotal=subtotal,
         max_prep_minutes=max_prep,
     )
+    if not quote.is_deliverable or quote.needs_address_clarification:
+        return "", quote
+
     total = subtotal + quote.final_fee
 
     items_lines = "\n".join(
@@ -305,18 +314,19 @@ def _build_review_message(draft: dict) -> str:
     )
     card_line = f'\n- **Lời chúc thiệp:** "{draft["card_message"]}"' if draft.get("card_message") else ""
 
-    return (
+    msg = (
         "Em tổng hợp thông tin đơn hàng để anh/chị kiểm tra trước khi chốt nhé 🌷\n\n"
         f"**1. Sản phẩm:**\n{items_lines}\n\n"
         "**2. Giao nhận & Thanh toán:**\n"
         f"- **Người nhận:** {draft['customer_name']} — SĐT: `{draft['phone']}`\n"
-        f"- **Địa chỉ:** {draft['delivery_address']}\n"
+        f"- **Địa chỉ:** {draft['delivery_address']}{resolved_note}\n"
         f"- **Thời gian nhận:** {draft['delivery_time']} ngày {draft['delivery_date']}\n"
         f"- **Hình thức giao:** {ship_type_label} ({quote.zone_label}) — Phí ship: **{format_vnd(quote.final_fee)}** *(Dự kiến ~{quote.eta_minutes} phút)*\n"
         f"- **Thanh toán:** {pay_label}{preorder_tag}{card_line}\n\n"
         f"💰 **Tổng thanh toán:** **{format_vnd(total)}**\n\n"
         '👉 Nhắn **"Xác nhận"** để lên đơn, nhắn phần cần sửa nếu muốn đổi thông tin, hoặc nhắn **"Hủy đơn"** nếu chưa đặt ạ.'
     )
+    return msg, quote
 
 
 def checkout_node(state: AgentState) -> dict:
@@ -595,7 +605,31 @@ def checkout_node(state: AgentState) -> dict:
         }
 
     # 7. Đủ toàn bộ thông tin -> Chuyển sang REVIEWING
-    review_text = _build_review_message(draft_dict)
+    review_text, quote = _build_review_message(draft_dict)
+
+    if not quote.is_deliverable:
+        draft_dict.pop("delivery_address", None)
+        return {
+            "checkout_stage": "COLLECTING",
+            "order_draft": draft_dict,
+            "pending_missing_fields": ["địa chỉ giao hàng"],
+            "frontend_cards": [],
+            "payment_qr": None,
+            "ui_action": None,
+            "messages": [AIMessage(content=f"{fuzzy_note}⚠️ {quote.reject_reason}")],
+        }
+
+    if quote.needs_address_clarification:
+        return {
+            "checkout_stage": "COLLECTING",
+            "order_draft": draft_dict,
+            "pending_missing_fields": ["địa chỉ giao hàng (bổ sung Phường/Quận)"],
+            "frontend_cards": [],
+            "payment_qr": None,
+            "ui_action": None,
+            "messages": [AIMessage(content=f"{fuzzy_note}📍 {quote.note}")],
+        }
+
     return {
         "checkout_stage": "REVIEWING",
         "order_draft": draft_dict,
@@ -603,5 +637,5 @@ def checkout_node(state: AgentState) -> dict:
         "frontend_cards": [],
         "payment_qr": None,
         "ui_action": None,
-        "messages": [AIMessage(content=review_text)],
+        "messages": [AIMessage(content=f"{fuzzy_note}{review_text}")],
     }
