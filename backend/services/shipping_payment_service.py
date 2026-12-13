@@ -213,7 +213,7 @@ def _haversine_road_estimate(lat1: float, lng1: float, lat2: float, lng2: float)
 
 
 def _build_osm_query_candidates(address: str) -> list[str]:
-    """Tạo danh sách truy vấn từ chi tiết đến rút gọn để tránh Nominatim trả về rỗng khi đổi tên phường."""
+    """Tạo danh sách truy vấn từ chi tiết đến rút gọn (tới cấp Quận/Huyện) để tránh Nominatim trả về rỗng."""
     expanded = re.sub(r"\bq\.?\s*(\d{1,2})\b", r"Quận \1", address.strip(), flags=re.IGNORECASE)
     expanded = re.sub(r"\bp\.?\s*(\d{1,2})\b", r"Phường \1", expanded, flags=re.IGNORECASE)
 
@@ -222,7 +222,7 @@ def _build_osm_query_candidates(address: str) -> list[str]:
 
     candidates: list[str] = [f"{expanded}{suffix}"]
 
-    # Mức 2: Bỏ tên Phường/Xã (tránh lệch tên phường sau sáp nhập như P.6 Q.3 -> Võ Thị Sáu)
+    # Mức 2: Bỏ tên Phường/Xã
     no_ward = re.sub(
         r",?\s*\b(?:phường|xã|thị\s*trấn)\s+[^,]+",
         "",
@@ -232,47 +232,18 @@ def _build_osm_query_candidates(address: str) -> list[str]:
     if no_ward and no_ward != expanded:
         candidates.append(f"{no_ward}{suffix}")
 
-    # Mức 3: Bỏ thêm số nhà đầu chuỗi (lấy tọa độ theo Đường + Quận nếu OSM chưa đánh số nhà)
+    # Mức 3: Bỏ số nhà đầu chuỗi (lấy theo Đường + Quận/Huyện)
     no_house = re.sub(r"^(?:số\s*)?\d+[a-zA-Z0-9/\-]*\s+", "", no_ward, flags=re.IGNORECASE).strip(" ,")
     if no_house and no_house != no_ward:
         candidates.append(f"{no_house}{suffix}")
 
-    # Loại trùng mà vẫn giữ nguyên thứ tự ưu tiên
-    seen: set[str] = set()
-    unique: list[str] = []
-    for c in candidates:
-        key = c.lower()
-        if key not in seen:
-            seen.add(key)
-            unique.append(c)
-    return unique
+    # Mức 4: Lấy phần Quận/Huyện cuối cùng nếu đường nông thôn chưa có trên OSM (VD: Huyện Cần Giờ)
+    parts = [p.strip() for p in no_house.split(",") if p.strip()]
+    if len(parts) >= 2:
+        district_part = parts[-2] if any(k in _to_ascii(parts[-1]) for k in ["ho chi minh", "tp hcm", "tphcm"]) else parts[-1]
+        if district_part:
+            candidates.append(f"{district_part}, Ho Chi Minh City, Vietnam")
 
-def _build_osm_query_candidates(address: str) -> list[str]:
-    """Tạo danh sách truy vấn từ chi tiết đến rút gọn để tránh Nominatim trả về rỗng khi đổi tên phường."""
-    expanded = re.sub(r"\bq\.?\s*(\d{1,2})\b", r"Quận \1", address.strip(), flags=re.IGNORECASE)
-    expanded = re.sub(r"\bp\.?\s*(\d{1,2})\b", r"Phường \1", expanded, flags=re.IGNORECASE)
-
-    has_city = any(k in _to_ascii(expanded) for k in ["ho chi minh", "tp hcm", "tphcm"])
-    suffix = "" if has_city else ", Ho Chi Minh City, Vietnam"
-
-    candidates: list[str] = [f"{expanded}{suffix}"]
-
-    # Mức 2: Bỏ tên Phường/Xã (tránh lệch tên phường sau sáp nhập như P.6 Q.3 -> Võ Thị Sáu)
-    no_ward = re.sub(
-        r",?\s*\b(?:phường|xã|thị\s*trấn)\s+[^,]+",
-        "",
-        expanded,
-        flags=re.IGNORECASE,
-    ).strip(" ,")
-    if no_ward and no_ward != expanded:
-        candidates.append(f"{no_ward}{suffix}")
-
-    # Mức 3: Bỏ thêm số nhà đầu chuỗi (lấy tọa độ theo Đường + Quận nếu OSM chưa đánh số nhà)
-    no_house = re.sub(r"^(?:số\s*)?\d+[a-zA-Z0-9/\-]*\s+", "", no_ward, flags=re.IGNORECASE).strip(" ,")
-    if no_house and no_house != no_ward:
-        candidates.append(f"{no_house}{suffix}")
-
-    # Loại trùng mà vẫn giữ nguyên thứ tự ưu tiên
     seen: set[str] = set()
     unique: list[str] = []
     for c in candidates:
@@ -530,6 +501,33 @@ def calculate_shipping_quote(
         )
     else:
         # Bước 4: Offline fallback theo Quận nếu mất mạng / API timeout
+        ascii_addr = _to_ascii(address)
+        far_suburbs = {
+            "can gio": "Huyện Cần Giờ",
+            "cu chi": "Huyện Củ Chi",
+            "hoc mon": "Huyện Hóc Môn",
+            "nha be": "Huyện Nhà Bè",
+        }
+        matched_far = next((label for kw, label in far_suburbs.items() if kw in ascii_addr), None)
+        if matched_far:
+            reject_msg = (
+                f"Khu vực **{matched_far}** nằm ngoài bán kính giao hoa tươi tối đa "
+                f"**{int(settings.max_delivery_km)} km** từ cửa hàng tại Quận 3 ạ 🌷 "
+                "Anh/chị đổi sang địa chỉ nhận gần trung tâm hơn giúp em nhé!"
+            )
+            return ShippingQuote(
+                zone_code="out_of_radius_offline",
+                zone_label=f"Ngoài bán kính ({matched_far})",
+                delivery_type=delivery_type,
+                base_fee=0,
+                final_fee=0,
+                eta_minutes=0,
+                note=reject_msg,
+                is_deliverable=False,
+                reject_reason=reject_msg,
+                provider="offline",
+            )
+        
         zone_code, zone_cfg = detect_shipping_zone(address)
         zone_label = zone_cfg["label"]
         base_fee = zone_cfg["express_fee"] if is_express else zone_cfg["standard_fee"]
@@ -586,6 +584,68 @@ def calculate_shipping_quote(
         provider=provider,
     )
 
+def _build_mock_vietqr_svg_data_uri(
+    order_id: str,
+    amount: int,
+    transfer_content: str,
+    expires_at: str,
+) -> str:
+    """Sinh ảnh SVG mã QR ảo (Sandbox) dạng Data URI, không gọi mạng ngoài."""
+    seed = sum(ord(c) for c in order_id)
+    size = 15
+    cell = 10
+    offset_x, offset_y = 65, 58
+    rects: list[str] = []
+
+    for r in range(size):
+        for c in range(size):
+            # 3 góc định vị chuẩn QR
+            in_tl = r < 4 and c < 4
+            in_tr = r < 4 and c >= size - 4
+            in_bl = r >= size - 4 and c < 4
+            if in_tl or in_tr or in_bl:
+                is_border = (
+                    (r in {0, 3} and c < 4)
+                    or (c in {0, 3} and r < 4)
+                    or (r in {0, 3} and c >= size - 4)
+                    or (c in {size - 4, size - 1} and r < 4)
+                    or (r in {size - 4, size - 1} and c < 4)
+                    or (c in {0, 3} and r >= size - 4)
+                )
+                is_center = (
+                    (1 <= r <= 2 and 1 <= c <= 2)
+                    or (1 <= r <= 2 and size - 3 <= c <= size - 2)
+                    or (size - 3 <= r <= size - 2 and 1 <= c <= 2)
+                )
+                fill = is_border or is_center
+            else:
+                fill = ((r * 31 + c * 17 + seed) % 5) in {0, 2}
+
+            if fill:
+                rects.append(
+                    f'<rect x="{offset_x + c * cell}" y="{offset_y + r * cell}" '
+                    f'width="{cell - 1}" height="{cell - 1}" rx="1.5" fill="#1e293b"/>'
+                )
+
+    amount_fmt = f"{int(amount):,}".replace(",", ".") + " VND"
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="280" height="320" viewBox="0 0 280 320">'
+        '<rect width="280" height="320" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>'
+        '<rect x="16" y="14" width="248" height="30" rx="8" fill="#fef2f2"/>'
+        '<text x="140" y="34" font-family="Arial,sans-serif" font-size="12" font-weight="bold" '
+        'fill="#e11d48" text-anchor="middle">DEMO VIETQR (SANDBOX)</text>'
+        f'{"".join(rects)}'
+        f'<text x="140" y="232" font-family="Arial,sans-serif" font-size="15" font-weight="bold" '
+        f'fill="#0f172a" text-anchor="middle">{amount_fmt}</text>'
+        f'<text x="140" y="254" font-family="monospace" font-size="12" font-weight="bold" '
+        f'fill="#0284c7" text-anchor="middle">{transfer_content}</text>'
+        f'<text x="140" y="275" font-family="Arial,sans-serif" font-size="11" '
+        f'fill="#64748b" text-anchor="middle">{settings.vietqr_bank_id} • {settings.vietqr_account_name}</text>'
+        f'<text x="140" y="296" font-family="Arial,sans-serif" font-size="10" '
+        f'fill="#94a3b8" text-anchor="middle">Giữ đơn đến: {expires_at}</text>'
+        "</svg>"
+    )
+    return "data:image/svg+xml;utf8," + quote(svg)
 
 def create_vietqr_payment(
     conn: sqlite3.Connection,
@@ -595,14 +655,23 @@ def create_vietqr_payment(
 ) -> PaymentInstruction:
     payment_id = f"PAY-{uuid.uuid4().hex[:10].upper()}"
     transfer_content = f"FLORA {order_id}"
-    encoded_info = quote(transfer_content)
-    encoded_name = quote(settings.vietqr_account_name)
 
-    qr_url = (
-        f"https://img.vietqr.io/image/"
-        f"{settings.vietqr_bank_id}-{settings.vietqr_account_no}-{settings.vietqr_template}.png"
-        f"?amount={amount}&addInfo={encoded_info}&accountName={encoded_name}"
-    )
+    if settings.vietqr_mock_mode:
+        qr_url = _build_mock_vietqr_svg_data_uri(
+            order_id=order_id,
+            amount=amount,
+            transfer_content=transfer_content,
+            expires_at=expires_at,
+        )
+    else:
+        encoded_info = quote(transfer_content)
+        encoded_name = quote(settings.vietqr_account_name)
+
+        qr_url = (
+            f"https://img.vietqr.io/image/"
+            f"{settings.vietqr_bank_id}-{settings.vietqr_account_no}-{settings.vietqr_template}.png"
+            f"?amount={amount}&addInfo={encoded_info}&accountName={encoded_name}"
+        )
 
     conn.execute(
         """

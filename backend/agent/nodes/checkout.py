@@ -314,6 +314,12 @@ def _build_review_message(draft: dict) -> str:
     )
     card_line = f'\n- **Lời chúc thiệp:** "{draft["card_message"]}"' if draft.get("card_message") else ""
 
+    resolved_note = (
+        f" *(≈ {quote.distance_km:.1f} km)*"
+        if quote.distance_km is not None
+        else ""
+    )
+    
     msg = (
         "Em tổng hợp thông tin đơn hàng để anh/chị kiểm tra trước khi chốt nhé 🌷\n\n"
         f"**1. Sản phẩm:**\n{items_lines}\n\n"

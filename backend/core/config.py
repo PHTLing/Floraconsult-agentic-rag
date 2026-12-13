@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     embed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     
     # Payment (VietQR)
+    vietqr_mock_mode: bool = True  # True: sinh ảnh QR ảo SVG nội bộ | False: dùng Quick Link VietQR thật
     vietqr_bank_id: str = "MB"
     vietqr_account_no: str = "0123456789"
     vietqr_account_name: str = "FLORACONSULT SHOP"
