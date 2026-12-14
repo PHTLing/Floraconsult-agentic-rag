@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import json
 from backend.db.sqlite import db_session
 from backend.db.vector import vector_store
 from backend.domain.parsers_vi import format_vnd, normalize_text
@@ -166,6 +167,37 @@ def hybrid_search_flowers(filters: SearchFilters, limit: int = 5) -> tuple[list[
     return results[:limit], used_relaxed
 
 
+def _extract_tags_from_row(row: sqlite3.Row) -> list[str]:
+    """Đọc và chuẩn hóa các cột nhãn (tags / occasions) từ bảng flowers."""
+    keys = set(row.keys())
+    raw_items: list[str] = []
+
+    for col in ("tags", "occasions", "occasion", "style_tags"):
+        if col not in keys or not row[col]:
+            continue
+        val = str(row[col]).strip()
+        if val.startswith("["):
+            try:
+                parsed = json.loads(val)
+                if isinstance(parsed, list):
+                    raw_items.extend(str(x).strip() for x in parsed if str(x).strip())
+                    continue
+            except json.JSONDecodeError:
+                pass
+        for part in val.replace("|", ",").split(","):
+            cleaned = part.strip()
+            if cleaned:
+                raw_items.append(cleaned)
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in raw_items:
+        low = item.lower()
+        if low not in seen and low != "khác":
+            seen.add(low)
+            result.append(item)
+    return result
+
 def get_flower_detail(flower_id: str | None = None, flower_name: str | None = None) -> FlowerDetail | None:
     with db_session() as conn:
         row = None
@@ -213,22 +245,32 @@ def get_flower_detail(flower_id: str | None = None, flower_name: str | None = No
             (fid,),
         ).fetchall()
 
+        row_keys = set(row.keys())
+        description = ""
+        for desc_col in ("description", "detail_description", "short_description"):
+            if desc_col in row_keys and row[desc_col]:
+                description = str(row[desc_col]).strip()
+                break
+
+        tags = _extract_tags_from_row(row)
+
         return FlowerDetail(
             id=fid,
             name=row["name"],
             price=int(row["price"]),
-            old_price=int(row["old_price"]),
+            old_price=int(row["old_price"] or 0),
             price_display=format_vnd(row["price"]),
-            image_url=row["image_url"],
-            url=row["url"],
-            description=row["description"],
-            components_text=row["components_text"],
-            tags_text=row["tags_text"],
-            primary_flower_type=row["primary_flower_type"],
-            arrangement_type=row["arrangement_type"],
-            color=row["color"],
-            style=row["style"],
-            prep_minutes=int(row["prep_minutes"]),
+            image_url=row["image_url"] or "",
+            url=row["url"] or "",
+            description=description,
+            components_text=row["components_text"] or "",
+            tags_text=row["tags_text"] or "",
+            tags=tags,
+            primary_flower_type=row["primary_flower_type"] or "",
+            arrangement_type=row["arrangement_type"] or "",
+            color=row["color"] or "",
+            style=row["style"] or "",
+            prep_minutes=int(row["prep_minutes"] or 30),
             available_qty=avail,
             in_stock=avail > 0,
             materials=[dict(m) for m in materials_rows],

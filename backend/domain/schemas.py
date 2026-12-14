@@ -38,7 +38,8 @@ class FlowerDetail(FlowerSummary):
     components_text: str = ""
     tags_text: str = ""
     materials: list[dict] = Field(default_factory=list)
-
+    tags: list[str] = Field(default_factory=list)
+    component_names: list[str] = Field(default_factory=list)
 
 class OrderItemInput(BaseModel):
     flower_id: str
