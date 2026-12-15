@@ -7,6 +7,10 @@ python-multipart==0.0.20
 requests==2.32.3
 APScheduler>=3.10.4
 langgraph>=0.2.50
+langgraph-checkpoint-sqlite>=2.0.0
 langchain-core>=0.3.25
 langchain-google-genai>=2.0.8
 langchain-groq>=0.2.2
+langchain-ollama>=0.2.0
+chromadb>=0.6.0
+fastembed>=0.4.0

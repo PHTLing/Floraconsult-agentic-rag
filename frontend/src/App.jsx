@@ -1130,7 +1130,7 @@ export default function App() {
                     </div>
                 ) : flowers.length === 0 ? (
                     <div style={{ textAlign: "center", padding: "48px 0", color: "var(--text-muted)" }}>
-                        Chưa tìm thấy mẫu hoa phù hợp tiêu chí lọc. Bạn thử nới mức giá hoặc hỏi chị Linh ở góc phải nhé!
+                        Chưa tìm thấy mẫu hoa phù hợp tiêu chí lọc. Bạn thử nới mức giá hoặc hỏi Hoa Hoa ở góc phải nhé!
                     </div>
                 ) : (
                     <div className="fc-grid">
@@ -1199,7 +1199,7 @@ export default function App() {
                             >
                                 ×
                             </button>
-                            <strong>Chị Linh • Tư vấn viên</strong>
+                            <strong>Hoa Hoa • Tư vấn viên</strong>
                             <div style={{ marginTop: 3 }}>
                                 Chào bạn! Bạn đang tìm hoa tặng dịp gì hay cần giao gấp để mình gợi ý mẫu nhé? 🌷
                             </div>
@@ -1225,7 +1225,7 @@ export default function App() {
                         <div className="fc-chat-header-info">
                             <ConsultantAvatar size={40} showBadge />
                             <div>
-                                <div style={{ fontWeight: 700, fontSize: 14.5 }}>Chị Linh • Tư vấn hoa tươi</div>
+                                <div style={{ fontWeight: 700, fontSize: 14.5 }}>Hoa Hoa • Tư vấn hoa tươi</div>
                                 <div style={{ fontSize: 11.5, opacity: 0.88 }}>Trực tuyến • Hỗ trợ chọn mẫu & đặt giao</div>
                             </div>
                         </div>
@@ -1375,7 +1375,7 @@ export default function App() {
                             <div className="fc-bubble-row assistant">
                                 <ConsultantAvatar size={28} showBadge={false} />
                                 <div className="fc-bubble assistant" style={{ color: "var(--text-muted)", fontStyle: "italic" }}>
-                                    Chị Linh đang soạn tư vấn...
+                                    Hoa Hoa đang soạn tư vấn...
                                 </div>
                             </div>
                         )}
