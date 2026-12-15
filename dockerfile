@@ -15,16 +15,17 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_ENV=production \
-    SEED_DATA_DIR=/app/seed_data
+    SEED_STORAGE_DIR=/app/seed_storage
 
 COPY requirements.railway.txt ./
 RUN pip install --no-cache-dir -r requirements.railway.txt
 
 COPY backend/ ./backend/
-COPY data/ ./seed_data/
+COPY data/ ./data/
+COPY data/storage/ ./seed_storage/
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data/storage
 
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn backend.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

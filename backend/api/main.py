@@ -21,34 +21,37 @@ from backend.services.inventory_service import release_expired_reservations
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
-SEED_DATA_DIR = Path(os.getenv("SEED_DATA_DIR", "/app/seed_data"))
+STORAGE_DIR = PROJECT_ROOT / "data" / "storage"
+SEED_STORAGE_DIR = Path(os.getenv("SEED_STORAGE_DIR", "/app/seed_storage"))
 
 
-def _seed_data_volume_if_needed() -> None:
-    """Chép dữ liệu khởi tạo sang Volume (/app/data) ở lần chạy đầu tiên mà không ghi đè dữ liệu cũ."""
-    target_dir = settings.sqlite_db_path.parent
-    target_dir.mkdir(parents=True, exist_ok=True)
-    if not SEED_DATA_DIR.exists() or SEED_DATA_DIR.resolve() == target_dir.resolve():
+def _seed_storage_volume_if_needed() -> None:
+    """Chép flora.db khởi tạo vào Volume (/app/data/storage) ở lần chạy đầu tiên."""
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    if not SEED_STORAGE_DIR.exists() or SEED_STORAGE_DIR.resolve() == STORAGE_DIR.resolve():
         return
 
-    for src in SEED_DATA_DIR.iterdir():
-        dst = target_dir / src.name
+    for src in SEED_STORAGE_DIR.rglob("*"):
+        if src.name.endswith("-wal") or src.name.endswith("-shm"):
+            continue
+        rel = src.relative_to(SEED_STORAGE_DIR)
+        dst = STORAGE_DIR / rel
+        if src.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+            continue
         if dst.exists():
             continue
         try:
-            if src.is_dir():
-                shutil.copytree(src, dst)
-            else:
-                shutil.copy2(src, dst)
-            logger.info(f"[Volume Seed] Copied initial data: {src.name} -> {dst}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            logger.info(f"[Volume Seed] Copied initial file: {rel}")
         except Exception as exc:
-            logger.warning(f"[Volume Seed] Failed copying {src.name}: {exc}")
-
+            logger.warning(f"[Volume Seed] Failed copying {rel}: {exc}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings.ensure_directories()
     _seed_data_volume_if_needed()
+    settings.ensure_directories()
     init_db()
     llm_info = get_active_llm_info()
     logger.info(
