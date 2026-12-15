@@ -29,3 +29,7 @@ class AgentState(TypedDict, total=False):
     # Frontend Payload
     frontend_cards: list[dict]
     payment_qr: dict | None
+
+    # Human Handoff State
+    handoff_active: bool
+    handoff_ticket: dict | None

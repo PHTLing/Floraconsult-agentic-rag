@@ -215,6 +215,43 @@ CREATE TABLE IF NOT EXISTS aftercare_tasks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_aftercare_due ON aftercare_tasks(status, scheduled_at);
+
+-- 6. HUMAN HANDOFF & SUPPORT TICKETS
+CREATE TABLE IF NOT EXISTS support_tickets (
+    ticket_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    customer_name TEXT DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'HUMAN_AGENT', -- COMPLAINT | CUSTOM_DESIGN | HUMAN_AGENT | OTHER
+    priority TEXT NOT NULL DEFAULT 'NORMAL',      -- HIGH | NORMAL
+    order_id TEXT DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'OPEN',          -- OPEN | IN_PROGRESS | RESOLVED | CLOSED
+    assigned_staff TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    resolved_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_tickets_status
+ON support_tickets(status, priority, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_support_tickets_session
+ON support_tickets(session_id, status);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL,
+    sender_role TEXT NOT NULL, -- CUSTOMER | STAFF | SYSTEM
+    sender_name TEXT DEFAULT '',
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (ticket_id) REFERENCES support_tickets(ticket_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_messages_ticket
+ON support_messages(ticket_id, id);
+
 """
 
 

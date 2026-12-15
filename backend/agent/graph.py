@@ -5,10 +5,11 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from backend.agent.nodes import (
+    advisor_node,
     checkout_node,
     customer_profile_node,
     detail_node,
-    fallback_node,
+    human_handoff_node,
     order_tracking_node,
     search_node,
     smalltalk_node,
@@ -32,7 +33,8 @@ def build_agent_graph():
     workflow.add_node("order_tracking", order_tracking_node)
     workflow.add_node("customer_profile", customer_profile_node)
     workflow.add_node("smalltalk", smalltalk_node)
-    workflow.add_node("fallback", fallback_node)
+    workflow.add_node("floral_advisor", advisor_node)
+    workflow.add_node("human_handoff", human_handoff_node)
 
     workflow.add_edge(START, "intent_classifier")
     workflow.add_conditional_edges(
@@ -45,7 +47,9 @@ def build_agent_graph():
             "order_tracking": "order_tracking",
             "customer_profile": "customer_profile",
             "smalltalk": "smalltalk",
-            "fallback": "fallback",
+            "floral_advisor": "floral_advisor",
+            "human_handoff": "human_handoff",
+            "fallback": "human_handoff",
         },
     )
 
@@ -56,7 +60,8 @@ def build_agent_graph():
         "order_tracking",
         "customer_profile",
         "smalltalk",
-        "fallback",
+        "floral_advisor",
+        "human_handoff",
     ]:
         workflow.add_edge(node_name, END)
 

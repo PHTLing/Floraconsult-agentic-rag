@@ -7,6 +7,7 @@ import {
     sendChatMessage,
     trackOrders,
 } from "./api/chat";
+import HandoffCard from "./components/HandoffCard";
 
 const SESSION_STORAGE_KEY = "floraconsult_session_id";
 
@@ -41,6 +42,7 @@ const STAGE_LABELS = {
     REVIEWING: { text: "Chờ bạn kiểm tra & xác nhận đơn", color: "#0284c7", bg: "#e0f2fe" },
     CONFIRMED: { text: "Đã lên đơn thành công", color: "#15803d", bg: "#dcfce7" },
 };
+
 
 function generateSessionId() {
     return `sess-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
@@ -388,6 +390,7 @@ export default function App() {
     const [sendingChat, setSendingChat] = useState(false);
     const [checkoutStage, setCheckoutStage] = useState("IDLE");
     const [confirmingQrId, setConfirmingQrId] = useState("");
+    const [handoffTicket, setHandoffTicket] = useState(null);
 
     const chatEndRef = useRef(null);
 
@@ -443,6 +446,7 @@ export default function App() {
                     }));
                     setMessages(restored);
                     setCheckoutStage(hist.checkout_stage || "IDLE");
+                    setHandoffTicket(hist.handoff_active ? hist.handoff_ticket || null : null);
                 } else {
                     setMessages([
                         {
@@ -455,8 +459,10 @@ export default function App() {
                         },
                     ]);
                     setCheckoutStage("IDLE");
+                    setHandoffTicket(null);
                 }
             } catch {
+                setHandoffTicket(null);
                 setMessages([
                     {
                         id: "welcome-msg",
@@ -481,7 +487,40 @@ export default function App() {
         }
     }, [messages, chatOpen, sendingChat]);
 
+    // Polling cập nhật phản hồi từ nhân viên khi ticket đang OPEN hoặc IN_PROGRESS
+    useEffect(() => {
+        if (!handoffTicket || !["OPEN", "IN_PROGRESS"].includes(handoffTicket.status)) {
+            return;
+        }
+
+        let cancelled = false;
+        const intervalId = setInterval(async () => {
+            try {
+                const resp = await fetch(`/api/tickets/session/${encodeURIComponent(sessionId)}`);
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (cancelled) return;
+
+                if (!data.active || !data.ticket) {
+                    setHandoffTicket(null);
+                } else {
+                    setHandoffTicket(data.ticket);
+                }
+            } catch {
+                // Bỏ qua lỗi mạng tạm thời giữa các lần polling
+            }
+        }, 4000);
+
+        return () => {
+            cancelled = true;
+            clearInterval(intervalId);
+        };
+    }, [handoffTicket?.ticket_id, handoffTicket?.status, sessionId]);
+
     const quickSuggestions = useMemo(() => {
+        if (handoffTicket && ["OPEN", "IN_PROGRESS"].includes(handoffTicket.status)) {
+            return ["Quay lại trợ lý AI", "Số điện thoại của mình là "];
+        }
         if (checkoutStage === "REVIEWING") {
             return ["Xác nhận", "Giao hỏa tốc", "Thanh toán COD", "Hủy đơn"];
         }
@@ -494,7 +533,7 @@ export default function App() {
             "Kệ hoa khai trương sang trọng",
             "Phí ship tính thế nào?",
         ];
-    }, [checkoutStage]);
+    }, [checkoutStage, handoffTicket]);
 
     async function handleSendMessage(customText = null, uiAction = null) {
         const text = (customText !== null ? customText : chatInput).trim();
@@ -532,6 +571,7 @@ export default function App() {
             }
 
             setCheckoutStage(res.checkout_stage || "IDLE");
+            setHandoffTicket(res.handoff_active ? res.handoff_ticket || null : null);
             setMessages((prev) => [
                 ...prev,
                 {
@@ -611,6 +651,7 @@ export default function App() {
     function handleResetConversation() {
         const fresh = generateSessionId();
         localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+        setHandoffTicket(null);
         setSessionId(fresh);
     }
 
@@ -1024,6 +1065,50 @@ export default function App() {
           color: rgba(255, 255, 255, 0.72);
         }
 
+        /* === HANDOFF TICKET CARD === */
+        .fc-handoff-card {
+          margin: 0 12px 8px;
+          padding: 10px 12px;
+          border-radius: 12px;
+          border: 1px solid #fcd34d;
+          background: #fffbeb;
+          font-size: 12.5px;
+          color: #78350f;
+          box-shadow: var(--shadow-sm);
+        }
+        .fc-handoff-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-weight: 700;
+        }
+        .fc-handoff-badge {
+          background: #fde68a;
+          color: #92400e;
+          padding: 2px 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-family: monospace;
+        }
+        .fc-handoff-staff-list {
+          margin-top: 8px;
+          padding-top: 8px;
+          border-top: 1px solid #fde68a;
+          max-height: 110px;
+          overflow-y: auto;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .fc-handoff-staff-msg {
+          background: #ffffff;
+          border: 1px solid #fde68a;
+          border-radius: 8px;
+          padding: 6px 9px;
+          color: var(--text-main);
+        }
+
         @keyframes fcFadeUp {
           from { opacity: 0; transform: translateY(10px); }
           to { opacity: 1; transform: translateY(0); }
@@ -1381,6 +1466,11 @@ export default function App() {
                         )}
                         <div ref={chatEndRef} />
                     </div>
+
+                    <HandoffCard
+                        ticket={handoffTicket}
+                        onResumeAI={() => handleSendMessage("Quay lại trợ lý AI")}
+                    />
 
                     <div className="fc-chips">
                         {quickSuggestions.map((sug) => (

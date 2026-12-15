@@ -24,6 +24,13 @@ from backend.services.order_service import (
     confirm_payment_webhook,
     get_order_tracking,
 )
+from backend.services.handoff_service import (
+    add_ticket_message,
+    get_active_ticket_for_session,
+    get_ticket_detail,
+    list_support_tickets,
+    update_ticket_status,
+)
 from backend.services.shipping_payment_service import calculate_shipping_quote
 
 router = APIRouter(prefix="/api", tags=["FloraConsult API"])
@@ -56,6 +63,8 @@ class ChatResponse(BaseModel):
     frontend_cards: list[dict[str, Any]] = Field(default_factory=list)
     payment_qr: dict[str, Any] | None = None
     last_order: dict[str, Any] | None = None
+    handoff_active: bool = False
+    handoff_ticket: dict[str, Any] | None = None
 
 
 class ShippingQuoteRequest(BaseModel):
@@ -92,6 +101,17 @@ class SaveOccasionRequest(BaseModel):
     occasion_name: str
     occasion_date: str = Field(description="Định dạng MM-DD, ví dụ 10-20")
     recipient_name: str = ""
+
+class TicketReplyRequest(BaseModel):
+    content: str = Field(min_length=1)
+    staff_name: str = Field(default="Nhân viên FloraConsult")
+
+
+class TicketStatusRequest(BaseModel):
+    status: str = Field(description="OPEN | IN_PROGRESS | RESOLVED | CLOSED")
+    assigned_staff: str | None = None
+    note: str = ""
+
 
 
 # ==============================================================================
@@ -153,6 +173,9 @@ async def chat_with_agent(payload: ChatRequest) -> ChatResponse:
         frontend_cards=result_state.get("frontend_cards") or [],
         payment_qr=result_state.get("payment_qr"),
         last_order=result_state.get("last_order"),
+        handoff_active= bool(result_state.get("handoff_active", False)),
+        handoff_ticket= result_state.get("handoff_ticket"),
+        
     )
 
 
@@ -171,6 +194,8 @@ async def get_chat_history(session_id: str) -> dict[str, Any]:
         elif isinstance(m, dict):
             history.append({"role": m.get("role", "user"), "content": str(m.get("content") or "")})
 
+    active_ticket = await run_in_threadpool(get_active_ticket_for_session, session_id)
+
     return {
         "session_id": session_id,
         "messages": history,
@@ -178,8 +203,9 @@ async def get_chat_history(session_id: str) -> dict[str, Any]:
         "order_draft": values.get("order_draft") or {},
         "selected_flower": values.get("selected_flower"),
         "payment_qr": values.get("payment_qr"),
+        "handoff_active": bool(active_ticket),
+        "handoff_ticket": active_ticket,
     }
-
 
 # ==============================================================================
 # 2. CATALOG & SHIPPING ENDPOINTS
@@ -354,3 +380,55 @@ async def api_mark_preorder_imported(payload: PreorderImportRequest) -> dict[str
         payload.material_code,
         payload.restock_to_warehouse,
     )
+
+@router.get("/tickets/session/{session_id}")
+async def api_session_active_ticket(session_id: str) -> dict[str, Any]:
+    """Frontend polling để hiển thị tin nhắn phản hồi mới nhất từ nhân viên cho khách hàng."""
+    ticket = await run_in_threadpool(get_active_ticket_for_session, session_id)
+    return {"active": bool(ticket), "ticket": ticket}
+
+
+@router.get("/staff/tickets", dependencies=[Depends(verify_staff_key)])
+async def api_staff_list_tickets(status: str | None = None, limit: int = 50) -> dict[str, Any]:
+    items = await run_in_threadpool(list_support_tickets, status, limit)
+    return {"tickets": items, "count": len(items)}
+
+
+@router.get("/staff/tickets/{ticket_id}", dependencies=[Depends(verify_staff_key)])
+async def api_staff_ticket_detail(ticket_id: str) -> dict[str, Any]:
+    ticket = await run_in_threadpool(get_ticket_detail, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ticket.")
+    return ticket
+
+
+@router.post("/staff/tickets/{ticket_id}/reply", dependencies=[Depends(verify_staff_key)])
+async def api_staff_reply_ticket(ticket_id: str, payload: TicketReplyRequest) -> dict[str, Any]:
+    try:
+        updated = await run_in_threadpool(
+            add_ticket_message,
+            ticket_id=ticket_id,
+            sender_role="STAFF",
+            sender_name=payload.staff_name,
+            content=payload.content,
+        )
+        return {"success": True, "ticket": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/staff/tickets/{ticket_id}/status", dependencies=[Depends(verify_staff_key)])
+async def api_staff_update_ticket_status(
+    ticket_id: str, payload: TicketStatusRequest
+) -> dict[str, Any]:
+    try:
+        updated = await run_in_threadpool(
+            update_ticket_status,
+            ticket_id=ticket_id,
+            status=payload.status,
+            assigned_staff=payload.assigned_staff,
+            note=payload.note,
+        )
+        return {"success": True, "ticket": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

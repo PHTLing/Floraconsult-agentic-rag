@@ -50,7 +50,7 @@ def _seed_storage_volume_if_needed() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _seed_data_volume_if_needed()
+    _seed_storage_volume_if_needed()
     settings.ensure_directories()
     init_db()
     llm_info = get_active_llm_info()

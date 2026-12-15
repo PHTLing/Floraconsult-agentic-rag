@@ -10,6 +10,7 @@ from backend.core.llm import invoke_structured
 from backend.core.logging import logger
 from backend.domain.parsers_vi import classify_confirmation_action, normalize_text
 from backend.domain.schemas import LLMIntentOutput
+from backend.services.handoff_service import get_active_ticket_for_session
 
 VALID_INTENTS = {
     "search_flower",
@@ -18,12 +19,17 @@ VALID_INTENTS = {
     "order_tracking",
     "customer_profile",
     "smalltalk",
+    "floral_advisor",
+    "human_handoff",
     "fallback",
 }
 
-# Ở Giai đoạn 2, sau khi nối node floral_advisor vào graph.py, chỉ cần thêm "floral_advisor"
-# vào VALID_INTENTS và đổi hằng số bên dưới thành "floral_advisor".
-ADVISOR_INTENT_TARGET = "smalltalk"
+ADVISOR_INTENT_TARGET = "floral_advisor"
+
+_EXIT_HANDOFF_RE = re.compile(
+    r"\b(?:quay\s+lại\s+(?:trợ\s+lý|ai|bot)|thoát\s+hỗ\s+trợ|kết\s+thúc\s+hỗ\s+trợ|gặp\s+ai|dùng\s+ai)\b",
+    flags=re.IGNORECASE,
+)
 
 _NEGATION_CHECKOUT_RE = re.compile(
     r"\b(?:chưa|không|ko|k|đừng|khoan|thôi|chẳng)\s+"
@@ -89,7 +95,7 @@ def _rule_fast_route(norm_text: str) -> str | None:
             "tư vấn viên",
         ]
     ) or _CUSTOM_DESIGN_RE.search(norm_text):
-        return "fallback"
+        return "human_handoff"
 
     # 2. Tra cứu / Hủy đơn hàng đã tạo
     if re.search(r"\bflora-[a-z0-9\-]+\b", norm_text) or any(
@@ -240,6 +246,18 @@ def intent_classifier_node(state: AgentState) -> dict:
     norm_text = _canon_nfc(normalize_text(user_text))
     checkout_stage = state.get("checkout_stage") or "IDLE"
 
+    # Nếu phiên đang ở chế độ chờ/chat với nhân viên
+    if state.get("handoff_active"):
+        if _EXIT_HANDOFF_RE.search(norm_text):
+            logger.info("[Router] Customer exited human handoff -> resume AI")
+            return {"handoff_active": False, "current_intent": "smalltalk"}
+        active_tkt = get_active_ticket_for_session(str(state.get("session_id") or ""))
+        if active_tkt:
+            logger.info(f"[Router] Active handoff ticket {active_tkt['ticket_id']} -> human_handoff")
+            return {"current_intent": "human_handoff"}
+        # Ticket đã được nhân viên RESOLVED/CLOSED -> tự động quay lại AI
+        logger.info("[Router] Previous handoff ticket closed -> auto resume AI")
+
     # Đang trong quy trình checkout: cho phép chuyển ý định hoặc hỏi xen ngang mà không mất đơn nháp
     if checkout_stage in {"COLLECTING", "REVIEWING"}:
         conf_action = classify_confirmation_action(norm_text)
@@ -247,7 +265,15 @@ def intent_classifier_node(state: AgentState) -> dict:
             return {"current_intent": "checkout"}
 
         fast_escape = _rule_fast_route(norm_text)
-        if fast_escape in {"fallback", "order_tracking", "customer_profile", "smalltalk", "flower_detail"}:
+        if fast_escape in {
+            "human_handoff",
+            "fallback",
+            "order_tracking",
+            "customer_profile",
+            "smalltalk",
+            "flower_detail",
+            "floral_advisor",
+        }:
             logger.info(f"[Router] Side-route/Escape checkout -> {fast_escape} (giữ checkout_stage={checkout_stage})")
             return {"current_intent": fast_escape}
 
@@ -279,5 +305,7 @@ def intent_classifier_node(state: AgentState) -> dict:
 
 
 def route_by_intent(state: AgentState) -> str:
-    intent = state.get("current_intent") or "fallback"
-    return intent if intent in VALID_INTENTS else "fallback"
+    intent = state.get("current_intent") or "human_handoff"
+    if intent == "fallback":
+        return "human_handoff"
+    return intent if intent in VALID_INTENTS else "human_handoff"

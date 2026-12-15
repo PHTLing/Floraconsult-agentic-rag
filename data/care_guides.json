@@ -1,0 +1,198 @@
+{
+    "flowers": [
+        {
+            "key": "hoa hồng",
+            "aliases": [
+                "hồng",
+                "hoa hồng",
+                "rose",
+                "hồng đỏ",
+                "hồng phấn",
+                "hồng kem",
+                "hồng ecuador"
+            ],
+            "shelf_life": "5–7 ngày (hồng nhập khẩu Ecuador có thể bền 7–10 ngày)",
+            "meaning": "Hồng đỏ tượng trưng cho tình yêu nồng nàn; hồng phấn là sự dịu dàng, biết ơn; hồng vàng thể hiện tình bạn ấm áp; hồng trắng mang vẻ thuần khiết.",
+            "care_steps": [
+                "Cắt vát gốc 45 độ khoảng 2cm dưới vòi nước sạch mỗi 2 ngày.",
+                "Tuốt sạch lá phần ngập trong nước để tránh thối thân và đục nước.",
+                "Thay nước sạch mỗi ngày, có thể pha gói dưỡng hoa hoặc 1–2 giọt nước rửa chén dịu nhẹ diệt khuẩn.",
+                "Đặt nơi thoáng mát, tránh nắng gắt, quạt thổi trực tiếp và trái cây chín (khí ethylene làm hoa nhanh nở tàn)."
+            ]
+        },
+        {
+            "key": "hoa tulip",
+            "aliases": [
+                "tulip",
+                "hoa tulip"
+            ],
+            "shelf_life": "4–6 ngày (bền hơn rõ rệt trong phòng máy lạnh)",
+            "meaning": "Tượng trưng cho tình yêu hoàn hảo, sự tinh tế, khởi đầu mới và lời chúc thịnh vượng.",
+            "care_steps": [
+                "Dùng nước thật lạnh (có thể thả 2–3 viên đá nhỏ vào bình mỗi ngày) vì tulip rất ưa mát.",
+                "Chỉ đổ nước cao khoảng 5–7cm (ngập 1/3 thân), không đổ đầy bình để tránh mềm nhũn thân.",
+                "Tulip vẫn tiếp tục mọc dài và hướng về ánh sáng sau khi cắt, nên xoay bình đều mỗi ngày và đặt xa nắng trực tiếp."
+            ]
+        },
+        {
+            "key": "lan hồ điệp",
+            "aliases": [
+                "lan hồ điệp",
+                "hồ điệp",
+                "lan",
+                "orchid"
+            ],
+            "shelf_life": "3–6 tuần (chậu lan hồ điệp có bầu rễ có thể chơi 1–2 tháng)",
+            "meaning": "Biểu tượng của sự sang trọng, phú quý, tài lộc và lời chúc thành công bền vững — rất hợp tặng sếp, đối tác, khai trương và tân gia.",
+            "care_steps": [
+                "Tưới nước 5–7 ngày/lần trực tiếp vào gốc rễ (khoảng 30–50ml/gốc), tuyệt đối không xịt nước lên cánh hoa.",
+                "Giữ nơi có ánh sáng gián tiếp dịu nhẹ, nhiệt độ lý tưởng 20–28°C, tránh gió máy lạnh thổi thẳng.",
+                "Khi thấy giá thể (dớn/vỏ thông) khô hẳn mới tưới đợt tiếp theo để tránh úng rễ."
+            ]
+        },
+        {
+            "key": "hoa hướng dương",
+            "aliases": [
+                "hướng dương",
+                "hoa hướng dương",
+                "sunflower"
+            ],
+            "shelf_life": "6–9 ngày",
+            "meaning": "Tượng trưng cho sự lạc quan, kiên định, niềm tin và chúc thành công — rất được ưa chuộng dịp tốt nghiệp, khai trương và sinh nhật bạn bè/đồng nghiệp.",
+            "care_steps": [
+                "Hướng dương hút nước rất mạnh: giữ mực nước cao 1/2 bình và châm thêm nước mỗi ngày.",
+                "Cắt chéo gốc 2cm và loại bỏ hết lá dưới mực nước vì thân có lông mịn dễ làm đục nước.",
+                "Đặt nơi nhiều ánh sáng tự nhiên nhưng tránh nắng trưa gay gắt."
+            ]
+        },
+        {
+            "key": "hoa cẩm tú cầu",
+            "aliases": [
+                "cẩm tú cầu",
+                "tú cầu",
+                "hydrangea"
+            ],
+            "shelf_life": "4–6 ngày",
+            "meaning": "Thể hiện lòng biết ơn chân thành, sự thấu hiểu và vẻ đẹp nhẹ nhàng, lãng mạn.",
+            "care_steps": [
+                "Phun sương nhẹ trực tiếp lên mặt bông mỗi ngày vì cẩm tú cầu hút nước qua cả cánh hoa.",
+                "Cắt vát gốc và chẻ nhẹ chữ thập ở cuối thân (~2cm) giúp thân hút nước nhanh hơn.",
+                "Nếu bông bị héo rũ sớm, ngâm toàn bộ đầu bông vào thau nước mát 20–30 phút để hoa hồi tươi trở lại."
+            ]
+        },
+        {
+            "key": "hoa baby",
+            "aliases": [
+                "baby",
+                "hoa baby",
+                "bi trắng",
+                "baby khô"
+            ],
+            "shelf_life": "5–7 ngày khi cắm nước; có thể treo ngược phơi khô tự nhiên để trưng 3–6 tháng",
+            "meaning": "Tượng trưng cho tình yêu thuần khiết, sự gắn kết bền lâu và vẻ đẹp tinh khôi.",
+            "care_steps": [
+                "Cắm với mực nước vừa phải (5–8cm) và thay nước mỗi 2 ngày.",
+                "Muốn làm hoa khô: bỏ khỏi nước sau 2–3 ngày, buộc gọn và treo ngược ở nơi khô ráo, thoáng gió, tránh nắng trực tiếp."
+            ]
+        },
+        {
+            "key": "hoa ly",
+            "aliases": [
+                "hoa ly",
+                "ly",
+                "lily",
+                "loa kèn"
+            ],
+            "shelf_life": "7–10 ngày",
+            "meaning": "Tượng trưng cho sự thanh cao, quý phái, hạnh phúc viên mãn và lòng kính trọng.",
+            "care_steps": [
+                "Ngắt bỏ nhị phấn màu cam/nâu ngay khi hoa vừa hé nở để tránh phấn làm ố cánh hoa, quần áo và giúp bông bền lâu hơn.",
+                "Thay nước cách ngày, cắt vát gốc 2cm và đặt nơi thoáng mát."
+            ]
+        },
+        {
+            "key": "cúc mẫu đơn",
+            "aliases": [
+                "cúc mẫu đơn",
+                "mẫu đơn",
+                "cúc tana",
+                "đồng tiền"
+            ],
+            "shelf_life": "7–12 ngày (thuộc nhóm hoa cắt cành rất bền)",
+            "meaning": "Mang ý nghĩa sung túc, bình an, niềm vui và lời chúc sức khỏe dồi dào.",
+            "care_steps": [
+                "Chỉ đổ nước ngập khoảng 7–10cm (tránh ngập sâu làm mềm gốc) và thay nước 2 ngày/lần.",
+                "Cắt bỏ phần gốc bị mềm mỗi lần thay nước, đặt nơi mát mẻ."
+            ]
+        }
+    ],
+    "occasions": [
+        {
+            "key": "sinh nhật",
+            "aliases": [
+                "sinh nhật",
+                "birthday"
+            ],
+            "recommendation": "Tặng người yêu/vợ: hoa hồng đỏ, hồng phấn, tulip hoặc baby pastel. Tặng mẹ/người lớn tuổi: lan hồ điệp, hoa ly, cúc mẫu đơn tông ấm. Tặng bạn bè/đồng nghiệp: hướng dương, hồng cam, cẩm tú cầu."
+        },
+        {
+            "key": "khai trương",
+            "aliases": [
+                "khai trương",
+                "chúc mừng",
+                "tân gia",
+                "thăng chức"
+            ],
+            "recommendation": "Nên chọn kệ hoa chúc mừng, lẵng hoa lớn hoặc chậu lan hồ điệp tông đỏ – vàng – cam tượng trưng cho hồng phát, tài lộc và khởi đầu thuận lợi."
+        },
+        {
+            "key": "tình yêu",
+            "aliases": [
+                "tình yêu",
+                "valentine",
+                "kỷ niệm",
+                "cầu hôn",
+                "tỏ tình",
+                "người yêu",
+                "bạn gái",
+                "vợ"
+            ],
+            "recommendation": "Hoa hồng đỏ (tình yêu mãnh liệt), hồng kem/phấn (dịu dàng), tulip (tinh tế) hoặc baby (thuần khiết). Bó hoa phong cách Hàn Quốc kèm lời chúc riêng luôn tạo ấn tượng tốt nhất."
+        },
+        {
+            "key": "tặng mẹ",
+            "aliases": [
+                "tặng mẹ",
+                "ngày của mẹ",
+                "20/10",
+                "8/3",
+                "cô giáo",
+                "20/11"
+            ],
+            "recommendation": "Ưu tiên hoa hồng phấn, cẩm tú cầu, lan hồ điệp, hoa ly hoặc cúc mẫu đơn mang thông điệp biết ơn, kính trọng và lời chúc bình an, sức khỏe."
+        },
+        {
+            "key": "tốt nghiệp",
+            "aliases": [
+                "tốt nghiệp",
+                "ra trường"
+            ],
+            "recommendation": "Hoa hướng dương là lựa chọn số 1 (tượng trưng cho tương lai rực rỡ), có thể mix thêm baby trắng hoặc hoa hồng vàng/cam để bó hoa tươi tắn khi chụp ảnh."
+        },
+        {
+            "key": "chia buồn",
+            "aliases": [
+                "chia buồn",
+                "viếng",
+                "đám tang",
+                "tang lễ"
+            ],
+            "recommendation": "Nên chọn kệ hoặc vòng hoa tông trắng, tím nhạt hoặc vàng nhạt (hoa lan trắng, cúc trắng, ly trắng, hồng trắng) thể hiện sự trang trọng và thành kính phân ưu."
+        }
+    ],
+    "general_care": [
+        "Với bó hoa gói giấy: giữ nguyên giấy gói nếu chỉ trưng 1 ngày (phun nhẹ vào phần bông gòn ẩm ở gốc), hoặc tháo giấy cắm bình nước sạch sau khi cắt vát gốc 45 độ để hoa bền 5–7 ngày.",
+        "Với giỏ/hộp/kệ cắm xốp (foam): châm thêm 100–150ml nước mát trực tiếp vào phần xốp mỗi sáng, tránh tưới đẫm lên cánh hoa.",
+        "Tránh để hoa gần nắng trực tiếp, cục nóng điều hòa, quạt mạnh hoặc gần mâm trái cây chín."
+    ]
+}
