@@ -1,10 +1,10 @@
-fastapi==0.115.12
-uvicorn[standard]==0.34.2
-pydantic==2.11.5
+fastapi>=0.115.9
+uvicorn[standard]>=0.34.0
+pydantic>=2.10.0
 pydantic-settings>=2.6.0
-python-dotenv==1.1.1
-python-multipart==0.0.20
-requests==2.32.3
+python-dotenv>=1.0.0
+python-multipart>=0.0.18
+requests>=2.32.0
 APScheduler>=3.10.4
 langgraph>=0.2.50
 langgraph-checkpoint-sqlite>=2.0.0
