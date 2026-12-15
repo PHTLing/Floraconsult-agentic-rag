@@ -449,7 +449,7 @@ export default function App() {
                             id: "welcome-msg",
                             role: "assistant",
                             content:
-                                "Chào anh/chị 🌷 Em là **Linh**, tư vấn viên của **FloraConsult**.\nAnh/chị đang tìm hoa cho dịp nào hay muốn đặt mẫu nào trên trang chủ để em hỗ trợ ngay nhé?",
+                                "Chào anh/chị 🌷 Em là **Hoa Hoa**, tư vấn viên của **FloraConsult**.\nAnh/chị đang tìm hoa cho dịp nào hay muốn đặt mẫu nào trên trang chủ để em hỗ trợ ngay nhé?",
                             cards: [],
                             paymentQr: null,
                         },
@@ -462,7 +462,7 @@ export default function App() {
                         id: "welcome-msg",
                         role: "assistant",
                         content:
-                            "Chào anh/chị 🌷 Em là **Linh**, tư vấn viên của **FloraConsult**.\nAnh/chị cần tìm hoa theo ngân sách, dịp tặng hay đặt giao hỏa tốc cứ nhắn em nhé!",
+                            "Chào anh/chị 🌷 Em là **Hoa Hoa**, tư vấn viên của **FloraConsult**.\nAnh/chị cần tìm hoa theo ngân sách, dịp tặng hay đặt giao hỏa tốc cứ nhắn em nhé!",
                         cards: [],
                         paymentQr: null,
                     },
