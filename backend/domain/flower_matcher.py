@@ -23,18 +23,34 @@ _ORDINAL_MAP = {
     "thứ năm": 4, "thứ 5": 4, "số 5": 4,
 }
 
+_FUNERAL_QUERY_RE = re.compile(
+    r"\b(?:chia\s*buồn|viếng|kính\s*viếng|tang\s*lễ|đám\s*tang|hoa\s*tang|phúng|thành\s*kính|vòng\s*hoa\s*tang)\b",
+    flags=re.IGNORECASE,
+)
+
 _NOISE_PATTERNS = [
-    r"\b(?:tôi|mình|em|anh|chị|khách)\s+(?:muốn|cần|đang\s+tìm|định)\b",
+    r"\b(?:tôi|mình|em|anh|chị|khách|shop|tiệm|cửa\s+hàng)\s+(?:muốn|cần|đang\s+tìm|định|có)\b",
     r"\b(?:cho|giúp)\s+(?:tôi|mình|em|anh|chị)\b",
+    r"\b(?:tư\s+vấn|gợi\s+ý|tìm\s+kiếm|tìm|kiếm|xem|hỏi|chọn)\b",
     r"\b(?:xem\s+chi\s+tiết|chi\s+tiết|thành\s+phần|mô\s+tả)\b",
     r"\b(?:gồm\s+những\s+hoa\s+gì|gồm\s+hoa\s+gì|có\s+những\s+hoa\s+gì)\b",
     r"\b(?:có\s+còn\s+hàng\s+không|còn\s+hàng\s+không|còn\s+không|hết\s+hàng\s+chưa)\b",
     r"\b(?:thì\s+sao|như\s+thế\s+nào|thế\s+nào|ra\s+sao|giá\s+bao\s+nhiêu|bao\s+nhiêu\s+tiền)\b",
-    r"\b(?:đổi|thay)\s+(?:sang|qua)\b",
+    r"\b(?:đổi|thay|chuyển|sửa)\s+(?:lại\s+)?(?:sang|qua|thành|bằng)?\b",
     r"\b\d{1,2}\s*(?:bó|giỏ|hộp|kệ|lẵng|bình|chậu|mẫu|cái)\b",
-    r"\b(?:đặt|lấy|mua|chốt|order|xem|hỏi)\b",
-    r"\b(?:còn|về|của|là|này|đó|kia|nha|nhé|nhỉ|ạ|á|à|đi|với|thử|luôn|ngay)\b",
+    r"\b(?:dưới|trên|tầm|khoảng|từ)\s*\d+(?:[.,]\d+)?\s*(?:k|ngàn|nghìn|tr|triệu|m)?\b",
+    r"\b(?:dịp|tặng|sinh\s+nhật|khai\s+trương|kỷ\s+niệm|tốt\s+nghiệp|chúc\s+mừng|tình\s+yêu|valentine)\b",
+    r"\b(?:đặt|lấy|mua|chốt|order)\b",
+    r"\b(?:nào|gì|đâu|sao|không|chưa|đẹp|xinh|sang|rẻ|mắc|đắt|tốt|nhất|hơn|khác|thêm|mới)\b",
+    r"\b(?:còn|có|về|của|là|này|đó|kia|nha|nhé|nhỉ|vậy|thế|ạ|á|à|đi|với|thử|luôn|ngay|shop|tiệm)\b",
 ]
+
+# Các từ chung chung không phải tên riêng của sản phẩm -> tránh fuzzy-match nhầm vào catalog
+_GENERIC_ONLY_TOKENS = {
+    "hoa", "tuoi", "mau", "bo", "gio", "hop", "ke", "lang", "binh", "chau",
+    "cai", "chiec", "loai", "kieu", "tong", "dep", "xinh", "sang", "re",
+    "nao", "gi", "khac", "them", "moi", "me", "ban", "gai", "vo", "chong", "sep",
+}
 
 _LEADING_UNIT_RE = re.compile(
     r"^(?:mẫu|bó|giỏ|hộp|kệ|lẵng|bình|chậu)\s+",
@@ -74,6 +90,15 @@ def _contains_whole_phrase(haystack: str, needle: str) -> bool:
     return bool(re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack))
 
 
+def _is_meaningful_product_query(cleaned_nfc: str) -> bool:
+    ascii_tokens = [t for t in unaccent_vi(cleaned_nfc).split() if len(t) >= 2]
+    if not ascii_tokens:
+        return False
+    # Phải có ít nhất 1 token không nằm trong nhóm từ chung chung/nghi vấn
+    non_generic = [t for t in ascii_tokens if t not in _GENERIC_ONLY_TOKENS]
+    return len(non_generic) > 0
+
+
 def _extract_flower_query(text: str) -> str:
     # Cắt bỏ phần thông tin giao hàng nếu khách viết chung trong 1 câu
     head = re.split(
@@ -92,6 +117,8 @@ def _extract_flower_query(text: str) -> str:
 
     # Loại bỏ từ "mẫu" đứng đầu vì không có tên hoa nào bắt đầu bằng "mẫu"
     cleaned = re.sub(r"^mẫu\s+", "", cleaned).strip()
+    if not _is_meaningful_product_query(cleaned):
+        return ""
     return cleaned
 
 
@@ -101,7 +128,7 @@ def _similarity_score(query_nfc: str, cand_name: str) -> float:
 
     q_variants_nfc = [query_nfc]
     stripped_unit = _LEADING_UNIT_RE.sub("", query_nfc).strip()
-    if stripped_unit and stripped_unit != query_nfc:
+    if stripped_unit and stripped_unit != query_nfc and _is_meaningful_product_query(stripped_unit):
         q_variants_nfc.append(stripped_unit)
 
     best = 0.0
@@ -129,7 +156,7 @@ def _similarity_score(query_nfc: str, cand_name: str) -> float:
             if len(q_tokens) > win_size >= 1:
                 for i in range(len(q_tokens) - win_size + 1):
                     window = " ".join(q_tokens[i : i + win_size])
-                    if len(window) < 4:
+                    if len(window) < 4 or not _is_meaningful_product_query(window):
                         continue
                     w_ratio = SequenceMatcher(None, window, target_ascii).ratio()
                     if w_ratio > best:
@@ -197,6 +224,11 @@ def resolve_flower_reference(
     norm_ascii = unaccent_vi(text)
     qty = _extract_quantity(norm_nfc)
 
+    include_funeral = bool(
+        _FUNERAL_QUERY_RE.search(norm_nfc)
+        or (state.get("search_filters") or {}).get("include_funeral")
+    )
+
     visible_results = state.get("recommended_results") or state.get("search_results") or []
     all_search_results = state.get("search_results") or []
     selected_flower = state.get("selected_flower")
@@ -213,7 +245,7 @@ def resolve_flower_reference(
         if res.flower:
             return res
 
-    # Gom danh sách mẫu trong ngữ cảnh phiên chat (ưu tiên mẫu đang hiển thị)
+    # Gom danh sách mẫu trong ngữ cảnh phiên chat (ưu tiên mẫu đang hiển thị, lọc hoa tang nếu không yêu cầu)
     context_candidates: list[tuple[str, str]] = []
     seen_ctx: set[str] = set()
     raw_ctx = list(visible_results) + list(all_search_results)
@@ -221,6 +253,8 @@ def resolve_flower_reference(
         raw_ctx.append(selected_flower)
 
     for item in raw_ctx:
+        if not include_funeral and item.get("is_funeral"):
+            continue
         fid = str(item.get("id") or "")
         name = str(item.get("name") or "").strip()
         if fid and name and fid not in seen_ctx:
@@ -236,9 +270,14 @@ def resolve_flower_reference(
         ):
             return _load_match(fid, qty, "exact", 1.0)
 
-    # Tải danh sách hoa đang bán từ SQLite 1 lần cho Tầng 1B và Tầng 3
+    # Tải danh sách hoa đang bán từ SQLite 1 lần cho Tầng 1B và Tầng 3 (loại trừ hoa tang mặc định)
+    sql_catalog = (
+        "SELECT id, name FROM flowers WHERE is_active = 1"
+        if include_funeral
+        else "SELECT id, name FROM flowers WHERE is_active = 1 AND is_funeral = 0"
+    )
     with db_session(immediate=False) as conn:
-        all_rows = conn.execute("SELECT id, name FROM flowers WHERE is_active = 1").fetchall()
+        all_rows = conn.execute(sql_catalog).fetchall()
     catalog_candidates = [(str(r["id"]), str(r["name"])) for r in all_rows if r["name"]]
 
     # 4. Tầng 1B — Khớp chính xác theo tên trong toàn bộ danh mục (ưu tiên tên dài hơn)
@@ -279,8 +318,10 @@ def resolve_flower_reference(
     # 7. Fallback về mẫu đang xem / mẫu đầu tiên nếu ngữ cảnh cho phép (vd: "đặt cho mình 1 bó")
     if allow_fallback:
         if selected_flower and selected_flower.get("id"):
-            return _load_match(str(selected_flower["id"]), qty, "fallback", 0.0)
-        if visible_results and visible_results[0].get("id"):
-            return _load_match(str(visible_results[0]["id"]), qty, "fallback", 0.0)
+            if include_funeral or not selected_flower.get("is_funeral"):
+                return _load_match(str(selected_flower["id"]), qty, "fallback", 0.0)
+        for cand in visible_results:
+            if cand.get("id") and (include_funeral or not cand.get("is_funeral")):
+                return _load_match(str(cand["id"]), qty, "fallback", 0.0)
 
     return FlowerMatchResult(quantity=qty, match_type="none", query_term=query_term)

@@ -1,0 +1,12 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+pydantic==2.11.5
+pydantic-settings>=2.6.0
+python-dotenv==1.1.1
+python-multipart==0.0.20
+requests==2.32.3
+APScheduler>=3.10.4
+langgraph>=0.2.50
+langchain-core>=0.3.25
+langchain-google-genai>=2.0.8
+langchain-groq>=0.2.2

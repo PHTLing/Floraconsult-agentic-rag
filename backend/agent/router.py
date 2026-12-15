@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from langchain_core.messages import BaseMessage
 
 from backend.agent.prompts import INTENT_CLASSIFIER_PROMPT
@@ -20,6 +21,46 @@ VALID_INTENTS = {
     "fallback",
 }
 
+# Ở Giai đoạn 2, sau khi nối node floral_advisor vào graph.py, chỉ cần thêm "floral_advisor"
+# vào VALID_INTENTS và đổi hằng số bên dưới thành "floral_advisor".
+ADVISOR_INTENT_TARGET = "smalltalk"
+
+_NEGATION_CHECKOUT_RE = re.compile(
+    r"\b(?:chưa|không|ko|k|đừng|khoan|thôi|chẳng)\s+"
+    r"(?:muốn\s+|cần\s+|vội\s+)?(?:đặt|lấy|mua|chốt|order)\b"
+    r"|\b(?:chỉ\s+hỏi|hỏi\s+thử|xem\s+thôi|tham\s+khảo\s+thôi)\b",
+    flags=re.IGNORECASE,
+)
+
+_CUSTOM_DESIGN_RE = re.compile(
+    r"\b(?:"
+    r"(?:cắm|bó|làm|thiết\s*kế|mix|phối)\s+(?:theo\s+yêu\s*cầu|riêng|giống\s+(?:ảnh|hình)|theo\s+(?:ảnh|hình|mẫu\s+ảnh))"
+    r"|yêu\s*cầu\s+(?:cắm\s+)?riêng"
+    r"|thiết\s*kế\s+mẫu\s+riêng"
+    r"|(?:thêm|bớt|bỏ|thay)\s+(?:bớt\s+)?(?:hoa|lá|phụ\s+kiện)\s+(?:vào|trong)\s+(?:bó|giỏ|hộp|kệ)"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+_FLORAL_ADVICE_RE = re.compile(
+    r"\b(?:"
+    r"cách\s+(?:chăm\s*sóc|bảo\s*quản|giữ|dưỡng)\s+hoa"
+    r"|chăm\s*sóc\s+hoa"
+    r"|bảo\s*quản\s+hoa"
+    r"|giữ\s+(?:hoa\s+)?tươi"
+    r"|(?:tươi|để|chơi)\s+được\s+(?:bao\s+lâu|mấy\s+ngày)"
+    r"|ý\s+nghĩa\s+(?:của\s+)?hoa"
+    r"|tượng\s+trưng\s+cho\s+gì"
+    r"|(?:nên\s+)?tặng\s+hoa\s+gì\s+(?:cho\s+)?(?:hợp|ý\s+nghĩa)"
+    r"|hoa\s+nào\s+(?:hợp|ý\s+nghĩa)"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _canon_nfc(text: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text or "").lower()).strip()
+
 
 def get_last_user_text(state: AgentState) -> str:
     for msg in reversed(state.get("messages") or []):
@@ -34,7 +75,7 @@ def _rule_fast_route(norm_text: str) -> str | None:
     if not norm_text:
         return "smalltalk"
 
-    # 1. Khiếu nại / Gặp nhân viên -> fallback ngay (0 LLM)
+    # 1. Khiếu nại / Gặp nhân viên / Yêu cầu cắm thiết kế riêng -> fallback (0 LLM)
     if any(
         kw in norm_text
         for kw in [
@@ -47,7 +88,7 @@ def _rule_fast_route(norm_text: str) -> str | None:
             "người thật",
             "tư vấn viên",
         ]
-    ):
+    ) or _CUSTOM_DESIGN_RE.search(norm_text):
         return "fallback"
 
     # 2. Tra cứu / Hủy đơn hàng đã tạo
@@ -82,28 +123,66 @@ def _rule_fast_route(norm_text: str) -> str | None:
     ):
         return "customer_profile"
 
-    # 4. Chào hỏi / FAQ ngắn gọn (0 LLM)
+    # 4. Hỏi chăm sóc hoa / ý nghĩa hoa / tư vấn kiến thức hoa
+    if _FLORAL_ADVICE_RE.search(norm_text):
+        return ADVISOR_INTENT_TARGET
+
+    # 5. Chào hỏi / FAQ ngắn gọn (0 LLM)
     if norm_text in {"hi", "hello", "alo", "xin chào", "chào", "chào shop", "cảm ơn", "thanks"} or any(
         kw in norm_text
-        for kw in ["bạn là ai", "shop ở đâu", "phí ship", "giao hàng mất bao lâu", "thanh toán thế nào"]
+        for kw in [
+            "bạn là ai",
+            "shop ở đâu",
+            "địa chỉ shop",
+            "phí ship",
+            "phí giao",
+            "giao hàng mất bao lâu",
+            "thanh toán thế nào",
+            "có cod không",
+        ]
     ):
         return "smalltalk"
 
-    # 5. Đặt hàng rõ ràng (ưu tiên trước flower_detail để bắt câu như "đặt cho mình 1 bó mẫu đầu tiên")
-    if re.search(r"\b(?:đặt|lấy|mua|chốt|order)\b", norm_text) and not re.search(
-        r"\b(?:cách|hướng\s*dẫn|chính\s*sách|phí|đơn\s+đã\s+đặt)\b", norm_text
+    # 6. Đặt hàng rõ ràng (chặn câu phủ định như "chưa đặt", "không mua", "khoan chốt")
+    if (
+        re.search(r"\b(?:đặt|lấy|mua|chốt|order)\b", norm_text)
+        and not _NEGATION_CHECKOUT_RE.search(norm_text)
+        and not re.search(
+            r"\b(?:cách|hướng\s*dẫn|chính\s*sách|phí|đơn\s+đã\s+đặt|tình\s+trạng\s+đơn)\b",
+            norm_text,
+        )
     ):
         return "checkout"
 
-    # 6. Xin xem thêm / mẫu khác -> luôn về search_flower (ưu tiên trước flower_detail)
+    # 7. Xin xem thêm / mẫu khác / lọc lại -> về search_flower (ưu tiên trước flower_detail)
     if re.search(
-        r"\b(?:mẫu\s*(?:nào\s*)?khác|xem\s*thêm|gợi\s*ý\s*thêm|còn\s*(?:mẫu|bó|giỏ|loại)\s*nào(?:\s*khác)?)\b",
+        r"\b(?:mẫu\s*(?:nào\s*)?khác|xem\s*thêm|gợi\s*ý\s*thêm|còn\s*(?:mẫu|bó|giỏ|loại)\s*nào(?:\s*khác)?|(?:rẻ|mềm|thấp|đắt|cao|sang)\s*hơn)\b",
         norm_text,
     ):
         return "search_flower"
 
-    # 7. Xem chi tiết / kiểm tra tồn kho 1 mẫu cụ thể
-    if (
+    # 8. Xem chi tiết / kiểm tra tồn kho 1 mẫu cụ thể (loại trừ câu chứa từ khóa tìm kiếm/số nhiều)
+    has_search_filter_hint = any(
+        kw in norm_text
+        for kw in [
+            "nào",
+            "khác",
+            "dưới",
+            "trên",
+            "khoảng",
+            "tầm",
+            "sinh nhật",
+            "khai trương",
+            "tình yêu",
+            "chia buồn",
+            "tặng",
+            "gợi ý",
+            "tư vấn",
+            "những mẫu",
+            "các mẫu",
+        ]
+    )
+    if not has_search_filter_hint and (
         any(
             kw in norm_text
             for kw in [
@@ -119,19 +198,12 @@ def _rule_fast_route(norm_text: str) -> str | None:
             ]
         )
         or re.search(r"\b(?:mã|mã số|id)\s*[:\-]?\s*\d{3,7}\b", norm_text)
-        or re.search(r"\b(?:xem|còn)\s+(?:mẫu|bó|giỏ)\b", norm_text)
-        or (
-            re.match(r"^mẫu\s+\S+", norm_text)
-            and len(norm_text.split()) <= 6
-            and not any(
-                kw in norm_text
-                for kw in ["nào", "khác", "dưới", "trên", "khoảng", "tặng", "sinh nhật", "khai trương"]
-            )
-        )
+        or re.search(r"\b(?:xem|còn)\s+(?:mẫu|bó|giỏ|hộp|kệ)\b", norm_text)
+        or (re.match(r"^mẫu\s+\S+", norm_text) and len(norm_text.split()) <= 6)
     ):
         return "flower_detail"
 
-    # 8. Tìm kiếm rõ ràng
+    # 9. Tìm kiếm rõ ràng
     if any(
         kw in norm_text
         for kw in [
@@ -142,6 +214,7 @@ def _rule_fast_route(norm_text: str) -> str | None:
             "dưới ",
             "trên ",
             "khoảng ",
+            "tầm ",
             "sinh nhật",
             "khai trương",
             "tình yêu",
@@ -164,18 +237,18 @@ def intent_classifier_node(state: AgentState) -> dict:
             return {"current_intent": "checkout"}
 
     user_text = get_last_user_text(state)
-    norm_text = normalize_text(user_text)
+    norm_text = _canon_nfc(normalize_text(user_text))
     checkout_stage = state.get("checkout_stage") or "IDLE"
 
-    # Nếu đang trong quy trình checkout, cho phép thoát linh hoạt khi khách chuyển ý định rõ ràng
+    # Đang trong quy trình checkout: cho phép chuyển ý định hoặc hỏi xen ngang mà không mất đơn nháp
     if checkout_stage in {"COLLECTING", "REVIEWING"}:
         conf_action = classify_confirmation_action(norm_text)
         if conf_action != "UNKNOWN":
             return {"current_intent": "checkout"}
 
         fast_escape = _rule_fast_route(norm_text)
-        if fast_escape in {"fallback", "order_tracking", "customer_profile"}:
-            logger.info(f"[Router] Escape checkout -> {fast_escape}")
+        if fast_escape in {"fallback", "order_tracking", "customer_profile", "smalltalk", "flower_detail"}:
+            logger.info(f"[Router] Side-route/Escape checkout -> {fast_escape} (giữ checkout_stage={checkout_stage})")
             return {"current_intent": fast_escape}
 
         if re.search(

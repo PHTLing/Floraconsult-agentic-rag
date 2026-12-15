@@ -174,11 +174,6 @@ def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
             address=draft.delivery_address,
         )
 
-        if is_preorder:
-            register_preorder_procurement(conn, order_id, draft.items, draft.delivery_date)
-        else:
-            reserve_order_materials(conn, order_id, draft.items)
-
         is_cod = payment_method == "COD"
         order_status = "CONFIRMED" if is_cod else "PENDING_PAYMENT"
         payment_status = "COD_UNPAID" if is_cod else "UNPAID"
@@ -242,6 +237,11 @@ def create_realtime_order(draft: OrderDraft, session_id: str = "") -> dict:
                     it["line_total"],
                 ),
             )
+
+        if is_preorder:
+            register_preorder_procurement(conn, order_id, draft.items, draft.delivery_date)
+        else:
+            reserve_order_materials(conn, order_id, draft.items)
 
         payment_payload = None
         if is_cod:

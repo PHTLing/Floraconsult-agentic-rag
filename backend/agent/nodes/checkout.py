@@ -12,7 +12,6 @@ from backend.agent.state import AgentState
 from backend.core.config import settings
 from backend.core.llm import invoke_structured
 from backend.core.logging import logger
-from backend.db.sqlite import db_session
 from backend.domain.flower_matcher import canon_vi, resolve_flower_reference
 from backend.domain.parsers_vi import (
     classify_confirmation_action,
@@ -20,7 +19,6 @@ from backend.domain.parsers_vi import (
     format_date_plus_days,
     format_vnd,
     get_days_until_delivery,
-    normalize_text,
     parse_phone_vi,
 )
 from backend.domain.schemas import LLMOrderExtractionOutput, OrderDraft, OrderItemInput
@@ -56,6 +54,73 @@ def _merge_address_edit(old_address: str, new_fragment: str) -> str:
             return f"{house_only.group(1)} {old_street.group(1)}"
 
     return clean_new
+
+
+def _detect_flower_change_request(
+    user_text: str, norm_text: str, stage: str, draft_dict: dict, action: str
+) -> tuple[bool, str]:
+    """
+    Nhận diện ý định đổi mẫu hoa ở cả COLLECTING lẫn REVIEWING:
+    - 'đổi sang Nắng Mai', 'thay bằng Tulip Hồng', 'chuyển qua mã 15676', 'đổi sang mẫu thứ 2'
+    - 'lấy mẫu thứ 2 đi', 'chọn Bó Hồng Đỏ nhé' (khi đã có sản phẩm trong giỏ nháp và không phải ADD_MORE)
+    Trả về (is_flower_change, extracted_target_phrase).
+    """
+    if not draft_dict.get("items") or stage not in {"COLLECTING", "REVIEWING"} or action == "ADD_MORE":
+        return False, ""
+
+    # Loại trừ các lệnh đổi trường giao nhận (địa chỉ, tên, sđt, ngày giờ, thiệp, thanh toán)
+    non_flower_edit_re = re.compile(
+        r"\b(?:đổi|thay|chuyển|sửa|cập\s*nhật)\s+(?:lại\s+)?"
+        r"(?:địa\s*chỉ|nơi\s*nhận|chỗ\s*giao|tên|người\s*nhận|sđt|số\s*điện\s*thoại|"
+        r"ngày|giờ|thời\s*gian|lời\s*chúc|thiệp|thanh\s*toán|hình\s*thức\s*giao)\b",
+        flags=re.IGNORECASE,
+    )
+    if non_flower_edit_re.search(norm_text):
+        return False, ""
+
+    # 1. Lệnh đổi/thay/chuyển sang mẫu khác hoặc tên hoa trực tiếp
+    swap_m = re.search(
+        r"\b(?:đổi|thay|chuyển|sửa)\s+(?:lại\s+)?(?:mẫu\s+)?(?:sang|qua|thành|bằng|lấy)\s+([^,;\n]+)",
+        user_text.strip(),
+        flags=re.IGNORECASE,
+    )
+    if swap_m:
+        target = re.split(
+            r"\b(?:và|rồi|với|giao\s+(?:tới|đến|qua|về)|lúc|ngày|địa\s+chỉ|sđt|người\s+nhận)\b",
+            swap_m.group(1).strip(),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip(" .!?")
+        # Tránh nhầm với "đổi sang số 30 Nguyễn Đình Chiểu" hoặc "đổi sang giao hỏa tốc" / "đổi sang COD"
+        if target and not re.match(
+            r"^(?:số\s+\d+\s+\S+|giao\s+|hỏa\s+tốc|tiêu\s+chuẩn|cod|vietqr|chuyển\s+khoản|tiền\s+mặt)",
+            target,
+            flags=re.IGNORECASE,
+        ):
+            return True, target
+
+    # 2. Khách chọn lại một mẫu cụ thể khi đã có giỏ nháp ("lấy mẫu thứ 2 đi", "đặt Bó Hồng Đỏ nhé")
+    reselect_m = re.search(
+        r"\b(?:lấy|chọn|đặt|mua)\s+(?:lại\s+)?((?:mẫu\s+(?:đầu|thứ|số)\S*|mã\s*[:\-]?\s*\d{3,7}|(?:bó|giỏ|hộp|kệ|lẵng|bình|chậu)\s+\S+)[^,;\n]*)",
+        user_text.strip(),
+        flags=re.IGNORECASE,
+    )
+    if reselect_m:
+        return True, reselect_m.group(1).strip(" .!?")
+
+    return False, ""
+
+
+def _extract_quantity_update(norm_text: str) -> int | None:
+    m = re.search(
+        r"\b(?:đổi|sửa|chỉnh|cập\s*nhật|tăng|giảm|lấy)\s+(?:số\s+lượng\s+)?(?:lên|xuống|thành|là)?\s*(\d{1,2})\s*(?:bó|giỏ|hộp|kệ|lẵng|bình|chậu|mẫu|cái)?\b",
+        norm_text,
+    )
+    if m:
+        val = int(m.group(1))
+        if 1 <= val <= 50:
+            return val
+    return None
 
 
 def _extract_fields_rule_based(text: str, current_draft: dict) -> dict[str, Any]:
@@ -216,6 +281,7 @@ def _resolve_target_flower(
     )
     return match.flower, match.quantity, match.match_type
 
+
 def _evaluate_stock_and_preorder(draft: dict) -> tuple[str, str, dict]:
     items = draft.get("items") or []
     if not items:
@@ -280,7 +346,7 @@ def _evaluate_stock_and_preorder(draft: dict) -> tuple[str, str, dict]:
     return "OK", "", updated_draft
 
 
-def _build_review_message(draft: dict) -> str:
+def _build_review_message(draft: dict) -> tuple[str, Any]:
     items = draft.get("items") or []
     subtotal = sum(int(it["unit_price"]) * int(it["quantity"]) for it in items)
     max_prep = int(draft.get("_max_prep", 45))
@@ -319,7 +385,7 @@ def _build_review_message(draft: dict) -> str:
         if quote.distance_km is not None
         else ""
     )
-    
+
     msg = (
         "Em tổng hợp thông tin đơn hàng để anh/chị kiểm tra trước khi chốt nhé 🌷\n\n"
         f"**1. Sản phẩm:**\n{items_lines}\n\n"
@@ -438,18 +504,23 @@ def checkout_node(state: AgentState) -> dict:
                 "messages": [AIMessage(content=f"⚠️ Có lỗi khi lên đơn: {exc}")],
             }
 
-    # 3. Đổi mẫu hoa hoặc thêm sản phẩm vào giỏ nháp
-    is_flower_change = bool(
-        draft_dict.get("items")
-        and re.search(r"\b(?:đổi|thay)\s+(?:sang\s+|qua\s+)?(?:mẫu|bó|giỏ|hoa)\b", norm_text)
+    # 3. Đổi mẫu hoa, cập nhật số lượng hoặc thêm sản phẩm vào giỏ nháp (hỗ trợ cả COLLECTING & REVIEWING)
+    is_flower_change, change_target = _detect_flower_change_request(
+        user_text, norm_text, stage, draft_dict, action
     )
     flower_just_added = False
     fuzzy_note = ""
+    previous_items = [dict(x) for x in (draft_dict.get("items") or [])]
 
     if is_flower_change:
         new_flower, new_qty, match_type = _resolve_target_flower(
-            user_text, state, allow_fallback=False
+            change_target or user_text, state, allow_fallback=False
         )
+        if not new_flower and change_target and change_target != user_text:
+            new_flower, new_qty, match_type = _resolve_target_flower(
+                user_text, state, allow_fallback=False
+            )
+
         if match_type == "suggest" and new_flower:
             return {
                 "checkout_stage": stage,
@@ -467,18 +538,41 @@ def checkout_node(state: AgentState) -> dict:
                     )
                 ],
             }
-        if new_flower:
-            draft_dict["items"] = [
-                {
-                    "flower_id": str(new_flower["id"]),
-                    "flower_name": new_flower["name"],
-                    "quantity": new_qty,
-                    "unit_price": int(new_flower["price"]),
-                }
-            ]
-            flower_just_added = True
-            if match_type == "fuzzy":
-                fuzzy_note = f"*(Em hiểu ý anh/chị muốn đổi sang mẫu **{new_flower['name']}** nhé ạ)*\n"
+        if not new_flower:
+            return {
+                "checkout_stage": stage,
+                "order_draft": draft_dict,
+                "frontend_cards": [],
+                "payment_qr": None,
+                "ui_action": None,
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "Dạ anh/chị muốn đổi sang mẫu hoa nào ạ? "
+                            "Anh/chị nhắn tên mẫu, mã số hoặc số thứ tự mẫu trong danh sách gợi ý giúp em nhé 🌷"
+                        )
+                    )
+                ],
+            }
+
+        # Nếu khách không gõ số lượng mới khi đổi mẫu, giữ nguyên số lượng của mẫu trước đó
+        has_explicit_qty = bool(
+            re.search(r"\b\d{1,2}\s*(?:bó|giỏ|hộp|kệ|lẵng|bình|chậu|mẫu|cái)\b", norm_text)
+        )
+        final_qty = new_qty if has_explicit_qty else int(previous_items[0].get("quantity", 1))
+
+        draft_dict["items"] = [
+            {
+                "flower_id": str(new_flower["id"]),
+                "flower_name": new_flower["name"],
+                "quantity": final_qty,
+                "unit_price": int(new_flower["price"]),
+            }
+        ]
+        draft_dict.pop("is_preorder", None)
+        flower_just_added = True
+        if match_type == "fuzzy":
+            fuzzy_note = f"*(Em hiểu ý anh/chị muốn đổi sang mẫu **{new_flower['name']}** nhé ạ)*\n"
     elif not draft_dict.get("items") or action == "ADD_MORE":
         flower, qty, match_type = _resolve_target_flower(
             user_text, state, allow_fallback=True
@@ -531,6 +625,11 @@ def checkout_node(state: AgentState) -> dict:
             )
         draft_dict["items"] = items
         flower_just_added = True
+    elif draft_dict.get("items"):
+        updated_qty = _extract_quantity_update(norm_text)
+        if updated_qty is not None:
+            draft_dict["items"][0]["quantity"] = updated_qty
+            flower_just_added = True
 
     # 4. Trích xuất thông tin mới hoặc thông tin cần chỉnh sửa
     rule_updates = _extract_fields_rule_based(user_text, draft_dict)
@@ -539,7 +638,7 @@ def checkout_node(state: AgentState) -> dict:
     required_fields = ["customer_name", "phone", "delivery_address", "delivery_date", "delivery_time"]
     missing_before_llm = [f for f in required_fields if not draft_dict.get(f)]
 
-    # Tránh gọi LLM thừa khi lượt vừa rồi khách chỉ chọn hoa và không nhập kèm thông tin giao nhận
+    # Tránh gọi LLM thừa khi lượt vừa rồi khách chỉ chọn/đổi hoa và không nhập kèm thông tin giao nhận
     has_delivery_hint = bool(
         rule_updates
         or re.search(r"\d{4,}", user_text)
@@ -563,7 +662,6 @@ def checkout_node(state: AgentState) -> dict:
     if need_llm_for_edit or need_llm_for_missing:
         llm_updates = _extract_fields_with_llm(user_text, draft_dict)
         for k, v in llm_updates.items():
-            # Ưu tiên kết quả rule-based đã bắt chính xác ở lượt hiện tại
             if k not in rule_updates:
                 draft_dict[k] = v
 
@@ -594,7 +692,7 @@ def checkout_node(state: AgentState) -> dict:
     )
 
     if missing:
-        prefix = f"{stock_msg}\n\n" if stock_msg else f"Em đã ghi nhận mẫu {items_summary} rồi ạ 🌷\n"
+        prefix = f"{stock_msg}\n\n" if stock_msg else f"{fuzzy_note}Em đã ghi nhận mẫu {items_summary} rồi ạ 🌷\n"
         msg = (
             f"{prefix}Để lên đơn và tính phí giao hàng chính xác, anh/chị cho em xin thêm: "
             f"**{', '.join(missing)}** nhé!\n"
