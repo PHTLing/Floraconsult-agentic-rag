@@ -26,6 +26,16 @@ VALID_INTENTS = {
 
 ADVISOR_INTENT_TARGET = "floral_advisor"
 
+_COMPLAINT_OR_AGENT_RE = re.compile(
+    r"\b(?:"
+    r"khiếu\s+nại|hoàn\s+tiền|đổi\s+trả|"
+    r"hoa\s+(?:héo|hư(?:\s+hỏng)?|dập)|"
+    r"giao\s+(?:sai|trễ|muộn)|"
+    r"nhân\s+viên|người\s+thật|tư\s+vấn\s+viên"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
 _EXIT_HANDOFF_RE = re.compile(
     r"\b(?:quay\s+lại\s+(?:trợ\s+lý|ai|bot)|thoát\s+hỗ\s+trợ|kết\s+thúc\s+hỗ\s+trợ|gặp\s+ai|dùng\s+ai)\b",
     flags=re.IGNORECASE,
@@ -82,19 +92,7 @@ def _rule_fast_route(norm_text: str) -> str | None:
         return "smalltalk"
 
     # 1. Khiếu nại / Gặp nhân viên / Yêu cầu cắm thiết kế riêng -> fallback (0 LLM)
-    if any(
-        kw in norm_text
-        for kw in [
-            "khiếu nại",
-            "hoàn tiền",
-            "hoa héo",
-            "hoa hư",
-            "giao sai",
-            "nhân viên",
-            "người thật",
-            "tư vấn viên",
-        ]
-    ) or _CUSTOM_DESIGN_RE.search(norm_text):
+    if _COMPLAINT_OR_AGENT_RE.search(norm_text) or _CUSTOM_DESIGN_RE.search(norm_text):
         return "human_handoff"
 
     # 2. Tra cứu / Hủy đơn hàng đã tạo

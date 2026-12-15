@@ -26,6 +26,18 @@ from backend.services.catalog_service import get_flower_detail
 from backend.services.order_service import create_realtime_order
 from backend.services.shipping_payment_service import calculate_shipping_quote
 
+_ADDRESS_MARKER_RE = re.compile(
+    r"\b(?:"
+    r"phường|p\.\s*\d+|xã|thị\s*trấn|"
+    r"quận|q\.\s*\d+|huyện|thành\s*phố|tp\.?\s*(?:hcm|hồ\s*chí\s*minh|thủ\s*đức)|thủ\s*đức|"
+    r"khu\s*đô\s*thị|kđt|khu\s*phố|kp\.?\s*\d+|ấp|tổ\s*\d+|"
+    r"đường|hẻm|ngõ|ngách|quốc\s*lộ|tỉnh\s*lộ|xa\s*lộ|đại\s*lộ|"
+    r"tòa\s*nhà|chung\s*cư|căn\s*hộ|block|lô\s+[a-z0-9]+|"
+    r"đhqg|đại\s*học|ký\s*túc\s*xá|ktx|bệnh\s*viện|sân\s*bay|nhà\s*ga|bến\s*xe|"
+    r"vincom|vinhomes|landmark|aeon|gigamall|crescent|estella|takashimaya|bitexco"
+    r")\b",
+    flags=re.IGNORECASE,
+)
 
 def _unaccent_vi(text: str) -> str:
     nfc = unicodedata.normalize("NFC", text or "").lower().replace("đ", "d")
@@ -55,6 +67,45 @@ def _merge_address_edit(old_address: str, new_fragment: str) -> str:
 
     return clean_new
 
+def _extract_standalone_address(text: str, current_draft: dict) -> str:
+    norm = canon_vi(text)
+    if re.search(r"\b(?:phí\s*ship|bao\s*nhiêu|mất\s*bao\s*lâu)\b", norm):
+        return ""
+    if not _ADDRESS_MARKER_RE.search(text):
+        return ""
+
+    # Loại bỏ các phần thông tin không phải địa chỉ nếu khách nhập gộp nhiều trường
+    cleaned = text.strip()
+    cleaned = re.sub(
+        r"(?:(?:đổi|sửa|cập\s*nhật)\s+)?(?:tên(?:\s+người\s+nhận)?|người\s+nhận)\s*(?:là|thành|sang|qua|:)?\s*[^,;\n]+",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"(?:sđt|số\s+điện\s+thoại|điện\s+thoại)?\s*(?:\+?84|0)[\d\s.\-]{8,13}",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"(?:lời\s*chúc|nội\s*dung\s*thiệp|ghi\s*thiệp)\s*(?:là|thành|:)?\s*[\"']?.+?[\"']?$",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:vào\s+lúc|lúc)\s+\d{1,2}(?::\d{2}|h\d{0,2}|g\d{0,2})\b|\b(?:ngày\s+)?\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b(?:hôm\s+nay|ngày\s+mai|ngày\s+mốt)\b|\b(?:giao\s+)?(?:hỏa\s+tốc|tiêu\s+chuẩn)\b|\b(?:thanh\s+toán\s+)?(?:cod|vietqr|chuyển\s+khoản|tiền\s+mặt)\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s*,\s*(?:,\s*)+", ", ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.;:-\n\t")
+
+    if len(cleaned) >= 6 and _ADDRESS_MARKER_RE.search(cleaned):
+        return _merge_address_edit(current_draft.get("delivery_address", ""), cleaned)
+    return ""
 
 def _detect_flower_change_request(
     user_text: str, norm_text: str, stage: str, draft_dict: dict, action: str
@@ -201,6 +252,10 @@ def _extract_fields_rule_based(text: str, current_draft: dict) -> dict[str, Any]
             updates["delivery_address"] = _merge_address_edit(
                 current_draft.get("delivery_address", ""), raw_addr
             )
+    else:
+        standalone_addr = _extract_standalone_address(text, current_draft)
+        if standalone_addr:
+            updates["delivery_address"] = standalone_addr
 
     # 7. Lời chúc trên thiệp
     card_match = re.search(
@@ -214,9 +269,18 @@ def _extract_fields_rule_based(text: str, current_draft: dict) -> dict[str, Any]
     return updates
 
 
-def _extract_fields_with_llm(text: str, current_draft: dict) -> dict[str, Any]:
+def _extract_fields_with_llm(
+    text: str, current_draft: dict, pending_missing: list[str] | None = None
+) -> dict[str, Any]:
+    missing_hint = (
+        f"Hệ thống vừa hỏi khách bổ sung: {', '.join(pending_missing)}. "
+        "Nếu tin nhắn là tên địa danh, tòa nhà, khu đô thị hoặc khu vực giao hàng thì gán vào delivery_address.\n"
+        if pending_missing
+        else ""
+    )
     prompt = (
         "Trích xuất các trường thông tin đặt hoa CÓ XUẤT HIỆN hoặc ĐƯỢC YÊU CẦU SỬA từ tin nhắn khách hàng.\n"
+        f"{missing_hint}"
         "Trường nào không nhắc tới thì để null, tuyệt đối không suy đoán.\n"
         "Nếu khách sửa một phần dựa trên thông tin đơn hiện tại (ví dụ địa chỉ cũ là '29 Nguyễn Đình Chiểu' "
         "và khách nói 'đổi qua số 30'), trả về đầy đủ '30 Nguyễn Đình Chiểu'.\n\n"
@@ -660,7 +724,9 @@ def checkout_node(state: AgentState) -> dict:
     )
 
     if need_llm_for_edit or need_llm_for_missing:
-        llm_updates = _extract_fields_with_llm(user_text, draft_dict)
+        llm_updates = _extract_fields_with_llm(
+            user_text, draft_dict, state.get("pending_missing_fields")
+        )
         for k, v in llm_updates.items():
             if k not in rule_updates:
                 draft_dict[k] = v

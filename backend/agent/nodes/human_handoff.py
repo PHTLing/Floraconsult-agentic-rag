@@ -15,42 +15,30 @@ from backend.services.handoff_service import (
     get_active_ticket_for_session,
 )
 
-_COMPLAINT_KWS = [
-    "khiếu nại",
-    "hoàn tiền",
-    "đổi trả",
-    "hoa héo",
-    "hoa hư",
-    "hoa dập",
-    "giao sai",
-    "giao trễ",
-    "giao muộn",
-    "thái độ",
-]
+_COMPLAINT_RE = re.compile(
+    r"\b(?:"
+    r"khiếu\s+nại|hoàn\s+tiền|đổi\s+trả|"
+    r"hoa\s+(?:héo|hư(?:\s+hỏng)?|dập)|"
+    r"giao\s+(?:sai|trễ|muộn)|thái\s+độ"
+    r")\b",
+    flags=re.IGNORECASE,
+)
 
-_CUSTOM_DESIGN_KWS = [
-    "cắm theo yêu cầu",
-    "bó theo yêu cầu",
-    "thiết kế riêng",
-    "cắm riêng",
-    "theo ảnh",
-    "theo hình",
-    "giống ảnh",
-    "giống hình",
-    "mix riêng",
-    "phối riêng",
-    "thêm hoa vào",
-    "bớt hoa",
-]
-
+_CUSTOM_DESIGN_RE = re.compile(
+    r"\b(?:"
+    r"(?:cắm|bó|làm|thiết\s*kế|mix|phối)\s+(?:theo\s+yêu\s*cầu|riêng|giống\s+(?:ảnh|hình)|theo\s+(?:ảnh|hình|mẫu\s+ảnh))"
+    r"|yêu\s*cầu\s+(?:cắm\s+)?riêng|thiết\s*kế\s+mẫu\s+riêng"
+    r"|(?:thêm|bớt|bỏ|thay)\s+(?:bớt\s+)?(?:hoa|lá|phụ\s+kiện)\s+(?:vào|trong)\s+(?:bó|giỏ|hộp|kệ)"
+    r")\b",
+    flags=re.IGNORECASE,
+)
 
 def _classify_ticket(norm_text: str) -> tuple[str, str]:
-    if any(kw in norm_text for kw in _COMPLAINT_KWS):
+    if _COMPLAINT_RE.search(norm_text):
         return "COMPLAINT", "HIGH"
-    if any(kw in norm_text for kw in _CUSTOM_DESIGN_KWS):
+    if _CUSTOM_DESIGN_RE.search(norm_text):
         return "CUSTOM_DESIGN", "NORMAL"
     return "HUMAN_AGENT", "NORMAL"
-
 
 def _extract_contact_context(user_text: str, state: AgentState) -> tuple[str, str, str]:
     draft = state.get("order_draft") or {}
