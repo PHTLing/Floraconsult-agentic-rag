@@ -9,7 +9,13 @@ import {
 } from "./api/chat";
 import HandoffCard from "./components/HandoffCard";
 
-const SESSION_STORAGE_KEY = "floraconsult_session_id";
+const demo = import.meta.env.VITE_SPACE_DEMO === "true";
+const SESSION_STORAGE_KEY = demo ? "flora_demo_session" : "floraconsult_session_id";
+
+// Embedded Spaces may have browser storage disabled.
+function saveSession(id) {
+    try { (demo ? sessionStorage : localStorage).setItem(SESSION_STORAGE_KEY, id); } catch {}
+}
 
 const FLOWER_CATEGORIES = [
     { label: "Tất cả mẫu", value: "" },
@@ -45,6 +51,7 @@ const STAGE_LABELS = {
 
 
 function generateSessionId() {
+    if (demo) return crypto.randomUUID();
     return `sess-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }
 
@@ -377,10 +384,11 @@ export default function App() {
 
     // === CHAT AGENT STATE ===
     const [sessionId, setSessionId] = useState(() => {
-        const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+        let saved;
+        try { saved = (demo ? sessionStorage : localStorage).getItem(SESSION_STORAGE_KEY); } catch {}
         if (saved) return saved;
         const fresh = generateSessionId();
-        localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+        saveSession(fresh);
         return fresh;
     });
     const [chatOpen, setChatOpen] = useState(false);
@@ -522,16 +530,16 @@ export default function App() {
             return ["Quay lại trợ lý AI", "Số điện thoại của mình là "];
         }
         if (checkoutStage === "REVIEWING") {
-            return ["Xác nhận", "Giao hỏa tốc", "Thanh toán COD", "Hủy đơn"];
+            return demo ? ["Xác nhận", "Hủy đơn"] : ["Xác nhận", "Giao hỏa tốc", "Thanh toán COD", "Hủy đơn"];
         }
         if (checkoutStage === "COLLECTING") {
-            return ["Giao hôm nay lúc 17h", "Thanh toán VietQR", "Hủy đơn"];
+            return demo ? ["Hủy đơn"] : ["Giao hôm nay lúc 17h", "Thanh toán VietQR", "Hủy đơn"];
         }
         return [
             "Hoa sinh nhật dưới 500k",
             "Bó hoa hồng đỏ lãng mạn",
             "Kệ hoa khai trương sang trọng",
-            "Phí ship tính thế nào?",
+            demo ? "Có mẫu nào rẻ hơn không?" : "Phí ship tính thế nào?",
         ];
     }, [checkoutStage, handoffTicket]);
 
@@ -567,7 +575,7 @@ export default function App() {
 
             if (res.session_id && res.session_id !== sessionId) {
                 setSessionId(res.session_id);
-                localStorage.setItem(SESSION_STORAGE_KEY, res.session_id);
+                saveSession(res.session_id);
             }
 
             setCheckoutStage(res.checkout_stage || "IDLE");
@@ -623,7 +631,7 @@ export default function App() {
         if (!orderId || confirmingQrId) return;
         setConfirmingQrId(orderId);
         try {
-            await mockConfirmQrPayment(orderId);
+            await mockConfirmQrPayment(orderId, sessionId);
             setMessages((prev) =>
                 prev.map((m) =>
                     m.paymentQr?.order_id === orderId
@@ -636,7 +644,7 @@ export default function App() {
                 {
                     id: `paid-${Date.now()}`,
                     role: "assistant",
-                    content: `✅ Hệ thống đã nhận thanh toán cho đơn **\`${orderId}\`**! Nguyên liệu hoa tươi đã được xuất kho để nghệ nhân cắm hoa và giao đúng hẹn cho anh/chị ạ 🌷`,
+                    content: demo ? "✅ Đã mô phỏng thanh toán. Không có giao dịch hay giao hàng thật." : `✅ Hệ thống đã nhận thanh toán cho đơn **\`${orderId}\`**! Nguyên liệu hoa tươi đã được xuất kho để nghệ nhân cắm hoa và giao đúng hẹn cho anh/chị ạ 🌷`,
                     cards: [],
                     paymentQr: null,
                 },
@@ -650,7 +658,7 @@ export default function App() {
 
     function handleResetConversation() {
         const fresh = generateSessionId();
-        localStorage.setItem(SESSION_STORAGE_KEY, fresh);
+        saveSession(fresh);
         setHandoffTicket(null);
         setSessionId(fresh);
     }
@@ -1120,12 +1128,12 @@ export default function App() {
                 <div className="fc-header-inner">
                     <div>
                         <div className="fc-brand">🌷 FloraConsult</div>
-                        <div className="fc-brand-sub">Hoa tươi thiết kế thủ công • Giao hỏa tốc 60–90 phút TP.HCM</div>
+                        <div className="fc-brand-sub">{demo ? "Demo • Đặt hoa và thanh toán mô phỏng" : "Hoa tươi thiết kế thủ công • Giao hỏa tốc 60–90 phút TP.HCM"}</div>
                     </div>
                     <div className="fc-nav-actions">
-                        <button className="fc-btn fc-btn-outline" onClick={() => setShowTrackModal(true)}>
+                        {!demo && <button className="fc-btn fc-btn-outline" onClick={() => setShowTrackModal(true)}>
                             📦 Tra cứu đơn hàng
-                        </button>
+                        </button>}
                         <button
                             className="fc-btn fc-btn-primary"
                             onClick={() => {
@@ -1145,13 +1153,14 @@ export default function App() {
                     <div>
                         <h1>Gửi trọn yêu thương qua từng đóa hoa tươi</h1>
                         <p>
+                            {demo ? "Thử hỏi “Tặng mẹ bó hoa nào dưới 500k?” rồi chọn mẫu để đặt thử. Chỉ dùng dữ liệu giả. Nội dung chat có thể được gửi đến Groq." : <>
                             Chọn nhanh mẫu hoa từ bộ sưu tập của tiệm hoặc trò chuyện trực tiếp với chuyên viên tư vấn
-                            ở góc màn hình để gợi ý mẫu theo ngân sách, kiểm tra tồn kho và đặt giao hỏa tốc.
+                            ở góc màn hình để gợi ý mẫu theo ngân sách, kiểm tra tồn kho và đặt giao hỏa tốc.</>}
                         </p>
                         <div className="fc-hero-badges">
-                            <span className="fc-hero-badge">⚡ Giao hỏa tốc nội thành từ 60 phút</span>
-                            <span className="fc-hero-badge">🌿 Kiểm tra hoa tươi theo kho thực tế</span>
-                            <span className="fc-hero-badge">🎁 Miễn phí thiệp chúc & Freeship đơn từ 1.5tr</span>
+                            <span className="fc-hero-badge">{demo ? "💬 Chat tiếng Việt" : "⚡ Giao hỏa tốc nội thành từ 60 phút"}</span>
+                            <span className="fc-hero-badge">{demo ? "🌿 Kho mô phỏng" : "🌿 Kiểm tra hoa tươi theo kho thực tế"}</span>
+                            <span className="fc-hero-badge">{demo ? "🎁 Không thu phí" : "🎁 Miễn phí thiệp chúc & Freeship đơn từ 1.5tr"}</span>
                         </div>
                     </div>
                 </div>
@@ -1259,7 +1268,7 @@ export default function App() {
                                             className="fc-btn fc-btn-primary"
                                             onClick={() => handleQuickOrderFromCard(item)}
                                         >
-                                            Đặt ngay
+                                            {demo ? "Đặt thử" : "Đặt ngay"}
                                         </button>
                                     </div>
                                 </div>
@@ -1311,7 +1320,7 @@ export default function App() {
                             <ConsultantAvatar size={40} showBadge />
                             <div>
                                 <div style={{ fontWeight: 700, fontSize: 14.5 }}>Hoa Hoa • Tư vấn hoa tươi</div>
-                                <div style={{ fontSize: 11.5, opacity: 0.88 }}>Trực tuyến • Hỗ trợ chọn mẫu & đặt giao</div>
+                                <div style={{ fontSize: 11.5, opacity: 0.88 }}>{demo ? "Demo • Không nhập thông tin thật" : "Trực tuyến • Hỗ trợ chọn mẫu & đặt giao"}</div>
                             </div>
                         </div>
                         <div style={{ display: "flex", gap: 6 }}>
@@ -1420,7 +1429,7 @@ export default function App() {
                                                                         })
                                                                     }
                                                                 >
-                                                                    Đặt mẫu
+                                                                    {demo ? "Đặt thử" : "Đặt mẫu"}
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -1490,7 +1499,7 @@ export default function App() {
                         <input
                             type="text"
                             className="fc-chat-input"
-                            placeholder="Nhập yêu cầu tìm hoa hoặc thông tin giao hàng..."
+                            maxLength={1200} placeholder={demo ? "Tìm hoa theo dịp hoặc ngân sách…" : "Nhập yêu cầu tìm hoa hoặc thông tin giao hàng..."}
                             value={chatInput}
                             onChange={(e) => setChatInput(e.target.value)}
                         />
@@ -1582,7 +1591,7 @@ export default function App() {
                                         style={{ flex: 1 }}
                                         onClick={() => handleQuickOrderFromCard(detailModalData)}
                                     >
-                                        🛒 Đặt mẫu này ngay
+                                        {demo ? "🛒 Đặt thử mẫu này" : "🛒 Đặt mẫu này ngay"}
                                     </button>
                                 </div>
                             </div>

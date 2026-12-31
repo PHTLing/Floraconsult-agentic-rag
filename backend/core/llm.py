@@ -85,6 +85,7 @@ def get_chat_llm() -> Any:
         return ChatGroq(
             model=model,
             api_key=api_key,
+            timeout=15, max_retries=0,
             temperature=temperature,
         )
 
@@ -123,10 +124,12 @@ def invoke_text(prompt: str) -> str:
 
 def invoke_structured(prompt: str, schema: type[T]) -> T | None:
     """Ép LLM trả đúng JSON Schema theo Pydantic model."""
+    if settings.space_demo and resolve_llm_provider()[0] == "groq" and not os.getenv("GROQ_API_KEY"):
+        return None
     try:
         structured_llm = get_chat_llm().with_structured_output(schema)
         result = structured_llm.invoke([{"role": "user", "content": _format_user_prompt(prompt)}])
         return result
     except Exception as exc:
-        logger.warning(f"Structured LLM call failed for {schema.__name__}: {exc}")
+        logger.warning(f"Structured LLM call failed for {schema.__name__}: {type(exc).__name__}")
         return None

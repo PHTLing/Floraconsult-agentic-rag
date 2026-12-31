@@ -9,11 +9,11 @@ const API_BASE_URL = (
 
 async function requestJson(path, options = {}) {
     const res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
         headers: {
             "Content-Type": "application/json",
             ...(options.headers || {}),
         },
-        ...options,
     });
 
     const data = await res.json().catch(() => ({}));
@@ -60,9 +60,10 @@ export function getChatHistory(sessionId) {
     return requestJson(`/api/chat/history/${encodeURIComponent(sessionId)}`);
 }
 
-export function mockConfirmQrPayment(orderId) {
+export function mockConfirmQrPayment(orderId, sessionId) {
     return requestJson(`/api/payments/mock-confirm/${encodeURIComponent(orderId)}`, {
         method: "POST",
+        headers: { "X-Demo-Session": sessionId },
     });
 }
 

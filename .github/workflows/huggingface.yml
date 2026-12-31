@@ -1,0 +1,60 @@
+name: FloraConsult Space
+on:
+  push:
+    branches: [deploy/huggingface]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: floraconsult-space
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Export catalog without runtime databases
+        run: python deploy/prepare_space.py "$RUNNER_TEMP/space"
+      - name: Build Docker image
+        run: docker build -t flora-demo "$RUNNER_TEMP/space"
+      - name: Check offline search, mock order and session isolation
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/deploy/smoke.py:/home/user/app/deploy/smoke.py:ro" \
+            flora-demo python -m deploy.smoke
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/deploy/huggingface' && vars.HF_SPACE_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recreate clean source directory
+        run: |
+          python deploy/prepare_space.py "$RUNNER_TEMP/space"
+          python -m pip install 'huggingface_hub>=1,<2'
+      - name: Publish only the exported files to an existing Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          if not os.environ.get("HF_TOKEN"):
+              raise SystemExit("Set the GitHub Actions secret HF_TOKEN")
+          HfApi().upload_folder(
+              folder_path=os.path.join(os.environ["RUNNER_TEMP"], "space"),
+              repo_id=os.environ["HF_SPACE_ID"],
+              repo_type="space",
+              commit_message="FloraConsult " + os.environ["GITHUB_SHA"][:12],
+          )
+          PY

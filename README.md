@@ -1,6 +1,6 @@
 # 🌿 FloraConsult · Agentic RAG for flower shopping
 
-**[Try the live demo ↗](https://floraconsult-agentic-rag-production.up.railway.app/)** · Vietnamese chat · React + FastAPI · Deployed on Railway
+**[Deploy to Hugging Face Spaces](deploy/README.md)** · Vietnamese chat · React + FastAPI · Docker CPU demo
 
 FloraConsult helps shoppers find flowers in Vietnamese, refine a shortlist and place an order. **LangGraph** carries context across turns. **Hybrid search** ranks bouquets, and **SQLite transactions** handle the materials needed to fulfill each order.
 
@@ -170,9 +170,5 @@ python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 
 ### Deployment
 
-The [multi-stage Docker build](dockerfile) compiles the Vite client and copies its output into a Python image. FastAPI serves the UI and API from the same origin. The container keeps seed data separately so it can initialize a mounted `/app/data/storage` volume.
-
-The [provider resolver](backend/core/llm.py) supports `LLM_PROVIDER=auto`, which checks for Gemini credentials first, then Groq, then local Ollama. For hosted providers, install the adapters listed in [requirements.railway.txt](requirements.railway.txt) and set the corresponding environment variables.
-
-> [!NOTE]
-> Use synthetic customer details for demos. Address lookups may contact external map services. Review [settings](backend/core/config.py) and [.env.example](.env.example), replace sample credentials and payment details, and restrict mock payment routes before any public deployment.
+Follow the [Space setup guide](deploy/README.md). Run `python deploy/prepare_space.py ../flora-space` first.
+The [Dockerfile](Dockerfile) builds from this clean export. Never push this repository or its raw databases directly to a Space.

@@ -60,6 +60,10 @@ async def lifespan(app: FastAPI):
         f"vietqr_mock_mode={settings.vietqr_mock_mode}"
     )
 
+    if settings.space_demo:
+        yield
+        return
+
     scheduler = BackgroundScheduler()
     # Quét đơn giữ chỗ quá hạn thanh toán mỗi 1 phút để hoàn nguyên liệu về kho
     scheduler.add_job(release_expired_reservations, "interval", minutes=1, id="release_expired")
@@ -79,6 +83,7 @@ app = FastAPI(
     version="2.0.0",
     description="Hybrid Agentic RAG Flower E-Commerce Backend",
     lifespan=lifespan,
+    openapi_url=None if settings.space_demo else "/openapi.json",
 )
 
 app.add_middleware(
@@ -114,8 +119,8 @@ if FRONTEND_DIST_DIR.exists():
     def serve_frontend(full_path: str):
         if full_path.startswith("api/") or full_path == "api":
             raise HTTPException(status_code=404, detail="API endpoint not found")
-        candidate = FRONTEND_DIST_DIR / full_path
-        if full_path and candidate.is_file():
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        if full_path and candidate.is_relative_to(FRONTEND_DIST_DIR) and candidate.is_file():
             return FileResponse(str(candidate))
         return FileResponse(str(FRONTEND_DIST_DIR / "index.html"))
 

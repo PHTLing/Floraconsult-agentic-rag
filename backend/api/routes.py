@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import uuid
+import time
+from collections import deque
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -41,13 +43,13 @@ router = APIRouter(prefix="/api", tags=["FloraConsult API"])
 # ==============================================================================
 class UIActionPayload(BaseModel):
     action: Literal["view_detail", "order_flower"]
-    flower_id: str
-    quantity: int = Field(default=1, ge=1)
+    flower_id: str = Field(max_length=80)
+    quantity: int = Field(default=1, ge=1, le=50)
 
 
 class ChatRequest(BaseModel):
-    session_id: str = Field(default="", description="ID phiên chat (để trống sẽ tự sinh mới)")
-    message: str = Field(default="", description="Tin nhắn người dùng")
+    session_id: str = Field(default="", max_length=100, description="ID phiên chat (để trống sẽ tự sinh mới)")
+    message: str = Field(default="", max_length=1200, description="Tin nhắn người dùng")
     ui_action: UIActionPayload | None = Field(
         default=None, description="Hành động bấm nút trực tiếp trên card sản phẩm"
     )
@@ -118,12 +120,12 @@ class TicketStatusRequest(BaseModel):
 # AUTH HELPERS CHO NHÂN VIÊN & WEBHOOK
 # ==============================================================================
 def verify_staff_key(x_staff_key: str = Header(default="")) -> None:
-    if x_staff_key not in {settings.staff_api_key, settings.admin_api_key}:
+    if not x_staff_key or x_staff_key not in {settings.staff_api_key, settings.admin_api_key}:
         raise HTTPException(status_code=401, detail="Sai hoặc thiếu X-Staff-Key.")
 
 
 def verify_webhook_secret(x_webhook_secret: str = Header(default="")) -> None:
-    if x_webhook_secret != settings.payment_webhook_secret:
+    if not x_webhook_secret or x_webhook_secret != settings.payment_webhook_secret:
         raise HTTPException(status_code=401, detail="Sai X-Webhook-Secret.")
 
 
@@ -139,9 +141,24 @@ def _extract_last_ai_reply(messages: list[Any]) -> str:
 # ==============================================================================
 # 1. CHAT AGENT ENDPOINTS (LANGGRAPH)
 # ==============================================================================
+# One Uvicorn worker on CPU Basic. Check before dispatching to the thread pool.
+_demo_requests: deque[float] = deque()
+
+
+def check_demo_budget() -> None:
+    now = time.monotonic()
+    while _demo_requests and now - _demo_requests[0] >= 60:
+        _demo_requests.popleft()
+    if len(_demo_requests) >= 12:
+        raise HTTPException(status_code=429, detail="Demo đang bận. Vui lòng thử lại sau một phút.")
+    _demo_requests.append(now)
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat_with_agent(payload: ChatRequest) -> ChatResponse:
-    session_id = payload.session_id.strip() or f"sess-{uuid.uuid4().hex[:12]}"
+    if settings.space_demo:
+        check_demo_budget()
+    session_id = payload.session_id.strip() or f"sess-{uuid.uuid4().hex}"
     text = payload.message.strip()
 
     if not text and payload.ui_action:
@@ -212,7 +229,7 @@ async def get_chat_history(session_id: str) -> dict[str, Any]:
 # ==============================================================================
 @router.get("/flowers/search")
 async def api_search_flowers(
-    q: str = Query(default="hoa tươi"),
+    q: str = Query(default="hoa tươi", max_length=200),
     flower_type: str | None = None,
     arrangement_type: str | None = None,
     color: str | None = None,
@@ -296,7 +313,7 @@ async def api_payment_webhook(payload: PaymentWebhookRequest) -> dict[str, Any]:
 
 
 @router.post("/payments/mock-confirm/{order_id}")
-async def api_mock_confirm_qr_payment(order_id: str) -> dict[str, Any]:
+async def api_mock_confirm_qr_payment(order_id: str, x_demo_session: str = Header(default="")) -> dict[str, Any]:
     """Endpoint tiện ích cho Frontend bấm nút 'Giả lập đã quét QR thanh toán' khi demo."""
     if not settings.vietqr_mock_mode and settings.app_env == "production":
         raise HTTPException(status_code=403, detail="Chức năng giả lập bị tắt ở môi trường production.")
@@ -306,6 +323,8 @@ async def api_mock_confirm_qr_payment(order_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy đơn hàng {order_id}.")
 
     order = orders[0]
+    if settings.space_demo and (not x_demo_session or order.get("session_id") != x_demo_session):
+        raise HTTPException(status_code=403, detail="Đơn này thuộc phiên demo khác.")
     pay = order.get("payment")
     if not pay:
         raise HTTPException(status_code=400, detail="Đơn hàng này không dùng thanh toán VietQR.")
@@ -432,3 +451,11 @@ async def api_staff_update_ticket_status(
         return {"success": True, "ticket": updated}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+# Only expose these handlers on the public demo, regardless of staff credentials.
+if settings.space_demo:
+    public_handlers = {
+        chat_with_agent, get_chat_history, api_search_flowers,
+        api_flower_detail, api_mock_confirm_qr_payment,
+    }
+    router.routes[:] = [route for route in router.routes if route.endpoint in public_handlers]

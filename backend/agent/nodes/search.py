@@ -133,7 +133,8 @@ def _search_by_components(
             for kw in comp_keywords:
                 like_groups.append(
                     "(LOWER(COALESCE(f.components_text, '')) LIKE ? OR EXISTS ("
-                    "SELECT 1 FROM flower_materials fm WHERE fm.flower_id = f.id AND LOWER(fm.material_name) LIKE ?"
+                    "SELECT 1 FROM product_recipes pr JOIN flower_materials fm USING(material_code) "
+                    "WHERE pr.flower_id = f.id AND LOWER(fm.material_name) LIKE ?"
                     "))"
                 )
                 pattern = f"%{kw.lower()}%"
@@ -141,10 +142,14 @@ def _search_by_components(
 
             where_clauses.append("(" + " OR ".join(like_groups) + ")")
             sql = f"""
-                SELECT f.*
+                SELECT f.*, COALESCE((
+                    SELECT MIN(MAX(0, fm.stock_qty - fm.reserved_qty) / MAX(1, pr.qty_required))
+                    FROM product_recipes pr JOIN flower_materials fm USING(material_code)
+                    WHERE pr.flower_id = f.id
+                ), 0) AS available_qty
                 FROM flowers f
                 WHERE {' AND '.join(where_clauses)}
-                ORDER BY f.in_stock DESC, f.available_qty DESC, f.id DESC
+                ORDER BY available_qty DESC, f.id DESC
                 LIMIT ?
             """
             params.append(limit)

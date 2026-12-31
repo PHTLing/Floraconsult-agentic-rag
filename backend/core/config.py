@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     # Server
     app_env: str = "development"
+    space_demo: bool = False
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
@@ -37,15 +38,15 @@ class Settings(BaseSettings):
     
     # Payment (VietQR)
     vietqr_mock_mode: bool = True  # True: sinh ảnh QR ảo SVG nội bộ | False: dùng Quick Link VietQR thật
-    vietqr_bank_id: str = "MB"
-    vietqr_account_no: str = "0123456789"
-    vietqr_account_name: str = "FLORACONSULT SHOP"
+    vietqr_bank_id: str = "DEMO"
+    vietqr_account_no: str = ""
+    vietqr_account_name: str = "FloraConsult Demo"
     vietqr_template: str = "compact2"
-    payment_webhook_secret: str = "change-me-in-production"
+    payment_webhook_secret: str = ""
 
     # Shipping & Map API (Goong Maps -> OpenStreetMap Fallback -> Offline Zone)
     goong_api_key: str = ""
-    shop_address: str = "2/24F Đường Cao Thắng, Phường 5, Quận 3, TP. Hồ Chí Minh"
+    shop_address: str = "Quận 3, TP.HCM"
     shop_lat: float = 10.769300
     shop_lng: float = 106.683650
     shop_city: str = "TP. Hồ Chí Minh"
@@ -55,11 +56,11 @@ class Settings(BaseSettings):
 
     # Operations
     order_hold_minutes: int = 30
-    shop_hotline: str = "0901234567"
+    shop_hotline: str = "Demo"
 
     preorder_min_days: int = 3
-    staff_api_key: str = "flora-staff-key"
-    admin_api_key: str = "flora-admin-key"
+    staff_api_key: str = ""
+    admin_api_key: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -72,3 +73,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+if settings.space_demo:
+    settings.vietqr_mock_mode = True
+    settings.vietqr_bank_id = "DEMO"
+    settings.vietqr_account_name = "FloraConsult Demo"

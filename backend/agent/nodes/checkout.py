@@ -534,7 +534,8 @@ def checkout_node(state: AgentState) -> dict:
                     f"- **Tổng thanh toán:** {total_fmt}\n"
                     f"- **Nội dung chuyển khoản:** `{pay['transfer_content']}`\n"
                     f"- **Giữ lịch đơn đến:** `{pay['expires_at']}`\n\n"
-                    "Anh/chị quét mã **VietQR** hiển thị bên dưới để hoàn tất thanh toán, hệ thống sẽ tự động xác nhận đơn ngay ạ 🌷"
+                    + ("Bấm nút xác nhận mô phỏng bên dưới. Không chuyển tiền thật."
+                       if settings.space_demo else "Anh/chị quét mã VietQR để thanh toán nhé.")
                 )
             else:
                 msg = (
@@ -696,7 +697,7 @@ def checkout_node(state: AgentState) -> dict:
             flower_just_added = True
 
     # 4. Trích xuất thông tin mới hoặc thông tin cần chỉnh sửa
-    rule_updates = _extract_fields_rule_based(user_text, draft_dict)
+    rule_updates = {} if settings.space_demo else _extract_fields_rule_based(user_text, draft_dict)
     draft_dict.update(rule_updates)
 
     required_fields = ["customer_name", "phone", "delivery_address", "delivery_date", "delivery_time"]
@@ -723,13 +724,21 @@ def checkout_node(state: AgentState) -> dict:
         and len(user_text.split()) >= 2
     )
 
-    if need_llm_for_edit or need_llm_for_missing:
+    if not settings.space_demo and (need_llm_for_edit or need_llm_for_missing):
         llm_updates = _extract_fields_with_llm(
             user_text, draft_dict, state.get("pending_missing_fields")
         )
         for k, v in llm_updates.items():
             if k not in rule_updates:
                 draft_dict[k] = v
+
+    if settings.space_demo:
+        draft_dict.update(
+            customer_name="Khách Demo", phone="0000000000",
+            delivery_address="Vườn Hoa Demo, Quận 3, TP.HCM",
+            delivery_date=format_date_plus_days(4), delivery_time="10:00",
+            payment_method="VIETQR", card_message="",
+        )
 
     # 5. Kiểm tra tồn kho & điều kiện đặt trước (>= 3 ngày)
     stock_status, stock_msg, draft_dict = _evaluate_stock_and_preorder(draft_dict)
@@ -776,6 +785,9 @@ def checkout_node(state: AgentState) -> dict:
 
     # 7. Đủ toàn bộ thông tin -> Chuyển sang REVIEWING
     review_text, quote = _build_review_message(draft_dict)
+
+    if settings.space_demo:
+        review_text = "🧪 **Đơn mô phỏng • Không chuyển tiền**\n" + review_text
 
     if not quote.is_deliverable:
         draft_dict.pop("delivery_address", None)

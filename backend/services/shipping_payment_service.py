@@ -463,7 +463,7 @@ def calculate_shipping_quote(
         )
 
     # Bước 2 & 3: Tra Cache SQLite -> Goong Maps -> OpenStreetMap
-    route = _resolve_route_with_cache(address)
+    route = None if settings.space_demo else _resolve_route_with_cache(address)
     if route:
         dist_km = float(route["distance_km"])
         travel_min = int(route["duration_minutes"])
