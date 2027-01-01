@@ -1,0 +1,128 @@
+.flora {
+  --ink:#163e34; --wine:#aa485e; --petal:#ffccc2; --paper:#fffcf7; --seed:#ffda81; --rule:#e8e4dc;
+  position:relative; display:grid; grid-template-columns:254px minmax(0,1fr);
+  height:calc(100dvh - 32px); min-height:490px; width:calc(100% - 32px); max-width:1380px; margin:16px auto;
+  border:1px solid var(--rule); border-radius:23px; overflow:hidden;
+  font:15px/1.5 "Segoe UI",Arial,sans-serif; color:#293b35; color-scheme:light;
+  background:var(--paper); text-align:left;
+}
+.flora * {box-sizing:border-box}
+.flora svg {flex:none}
+.flora button,.flora input {font:inherit; color:inherit; border:0; background:transparent; margin:0}
+.flora button {cursor:pointer; display:flex; align-items:center; gap:10px; padding:10px; border-radius:13px; transition:background .18s,transform .18s,color .18s}
+.flora button:focus-visible,.flora label:focus-within {outline:2px solid #d88b61; outline-offset:2px}
+.flora button:active {transform:scale(.98)}
+.flora aside,.flora main {min-height:0; min-width:0; display:flex; flex-direction:column}
+.flora aside {padding:28px 21px 18px; background:var(--ink); color:#fcfff8; overflow-y:auto; scrollbar-width:thin}
+.flora h2,.flora h1 {font:normal 28px/1.15 Georgia,"Times New Roman",serif; letter-spacing:-1px; margin:0}
+.flora h2,.flora aside button,.flora .foot,.flora aside label {display:flex; align-items:center; gap:13px}
+.flora .blossom {color:var(--petal); width:34px; height:34px}
+.flora h2 {padding:0 3px}
+.flora .new {margin:28px 0 1px; padding:12px 16px; background:var(--petal); color:#173730; font-weight:600}
+.flora .new:hover {background:#ffdfcf}
+.flora h3 {margin:26px 10px 9px; color:#b6cbbf; font-size:11px; letter-spacing:1.55px; text-transform:uppercase; font-weight:600}
+.flora aside button:not(.new),.flora label {color:#f9fcf6; min-height:38px; padding:8px 10px; font-size:14px}
+.flora aside button:not(.new) svg {color:#c5d9ca}
+.flora aside button:not(.new):hover,.flora label:hover {background:#ffffff14}
+.flora label {cursor:pointer; border-radius:11px}
+.flora label input {appearance:none; width:16px; height:16px; border-radius:50%; border:1px solid #b8cfc4; cursor:pointer}
+.flora label input:checked {background:var(--petal); border-color:var(--petal); box-shadow:inset 0 0 0 3px var(--ink)}
+.flora .foot {margin-top:auto; padding:18px 8px 0; color:#c7dacc; font-size:13px}
+.flora header {padding:19px 29px; border-bottom:1px solid var(--rule); display:flex; gap:10px; align-items:center; font-weight:600; color:var(--ink)}
+.flora header i {margin-left:auto; background:#f5e9e4; color:#844759; border-radius:24px; font:500 12px/1.4 "Segoe UI",sans-serif; padding:5px 13px}
+.flora header button,.flora .backdrop {display:none}
+.flora .thread {overflow:auto; flex:1; display:flex; flex-direction:column; scrollbar-width:thin}
+.flora .feed,.flora .bottom {width:min(790px,92%); margin:0 auto}
+.flora .feed {padding:20px 0 15px}
+.flora .feed:has(.intro) {margin:auto}
+.flora .intro {display:flex; flex-direction:column; align-items:center; text-align:center}
+.flora .mark {display:flex; justify-content:center; align-items:center; margin:0 0 12px}
+.flora .mark .blossom {width:58px; height:58px; color:#dc7981; --seed:#f5ba55}
+.flora h1 {font-family:"Times New Roman",serif; font-size:clamp(35px,4.1vw,57px); line-height:1.09; color:var(--ink); letter-spacing:-1.25px}
+.flora h1 em {color:var(--wine); display:block}
+.flora .intro p {margin:16px 0 28px; color:#62736b}
+.flora .picks {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; width:100%}
+.flora .picks button,.flora article {border:1px solid #e8e0d7; background:#fff; padding:9px; border-radius:18px; overflow:hidden; text-align:left; transition:border-color .2s,box-shadow .2s,transform .2s}
+.flora .picks button {flex-direction:column; position:relative; align-items:flex-start; gap:8px}
+.flora .picks button:hover,.flora article:hover {transform:translateY(-2px); border-color:#dcb7a9; box-shadow:0 7px 20px #6643210c}
+.flora .picks button>span:nth-child(2) {padding:1px 4px 4px}
+.flora .picks button>svg {position:absolute; bottom:33px; right:16px; width:16px; color:var(--wine)}
+.flora .picks b,.flora article strong {color:var(--ink); font-size:16px; font-weight:600}
+.flora small {display:block; font-size:13px; color:#66766f}
+.flora .photo {display:grid; place-items:center; position:relative; width:100%; background:#fff2ee; border-radius:11px; overflow:hidden; height:clamp(95px,16vh,162px)}
+.flora .photo>.blossom {color:#d69791}
+.flora .photo img {position:absolute; width:100%; height:100%; inset:0; object-fit:contain; background:white; transition:transform .35s}
+.flora .photo img[hidden] {display:none}
+.flora .picks .photo img {object-fit:cover; object-position:50% 37%}
+.flora .picks button:hover img,.flora article:hover img {transform:scale(1.045)}
+.flora .bottom {padding:4px 0 15px}
+.flora form {border:1px solid #cbd5c9; display:flex; align-items:center; padding:9px 10px 9px 21px; background:white; border-radius:29px; box-shadow:0 4px 15px #39472b09}
+.flora form:focus-within {border-color:#638676; box-shadow:0 0 0 3px #dfede5}
+.flora form input {min-width:0; width:100%; flex:1; padding:6px 0; outline:none; font-size:16px}
+.flora form input::placeholder {color:#78827a}
+.flora form button,.flora .accent {background:var(--ink); color:white}
+.flora form button {border-radius:50%; padding:11px}
+.flora form button:hover,.flora .accent:hover {background:#34745d}
+.flora .bottom small {text-align:center; margin-top:9px; font-size:12px}
+.flora .mine {width:fit-content; max-width:85%; margin:12px 0 18px auto; background:#f7e6df; padding:11px 17px; border-radius:19px 19px 4px 19px; overflow-wrap:anywhere}
+.flora section>b {display:flex; align-items:center; gap:8px; font-weight:600; color:var(--ink)}
+.flora section .blossom {width:24px;height:24px;color:#d8737d}
+.flora section p {white-space:pre-wrap; overflow-wrap:anywhere; margin:7px 0 13px; line-height:1.6}
+.flora .cards,.flora .controls {display:flex; gap:10px; overflow-x:auto; scrollbar-width:thin; scroll-snap-type:x proximity}
+.flora .cards:not(:empty) {padding:3px 0 9px}
+.flora article {flex:1 0 189px; max-width:288px; scroll-snap-align:start}
+.flora article strong,.flora article b {display:block; margin:5px 5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.flora article b {color:var(--wine); font-weight:600; margin-top:0; font-size:14px}
+.flora article div {display:flex; gap:6px; margin-top:9px}
+.flora article button,.flora .controls button {border:1px solid #dbe1d7; padding:7px 12px; font-size:13px; white-space:nowrap; justify-content:center; font-weight:500}
+.flora article button {flex:1}
+.flora article button:not(.accent):hover,.flora .controls button:hover {background:#edf2e6}
+.flora .controls button {background:white; margin-bottom:11px; border-radius:22px}
+.flora .controls button:first-child {background:#e9f1e8; color:var(--ink); font-weight:600}
+.flora .controls button:first-child:hover {background:#dae7d6}
+.flora .pending {font-style:italic; color:#657366; padding-bottom:8px}
+.flora .pending:after {content:" …"}
+@media(prefers-reduced-motion:no-preference) {
+  .flora section:last-child,.flora .intro {animation:arrive .26s ease-out}
+  .flora .pending {animation:thinking 1s infinite alternate}
+  @keyframes arrive {from{opacity:.25;transform:translateY(6px)}}
+  @keyframes thinking {to{opacity:.48}}
+}
+@media(max-height:720px) {
+  .flora aside {padding-top:18px}
+  .flora h3 {margin-top:17px}
+  .flora .new {margin-top:18px}
+  .flora .intro p {margin:12px 0 15px}
+  .flora .mark .blossom {width:40px;height:40px}
+  .flora .feed {padding:10px 0}
+}
+@media(max-width:950px) {
+  .flora {grid-template-columns:222px minmax(0,1fr)}
+  .flora aside {padding-inline:13px}
+  .flora .picks {gap:8px}
+  .flora .picks b {font-size:14px}
+  .flora .picks small {font-size:12px}
+  .flora .picks button>svg {display:none}
+}
+@media(max-width:760px) {
+  .flora {display:flex; width:100%; margin:0; height:100dvh; min-height:350px; border-radius:0; border:none}
+  .flora h1 {font-size:clamp(30px,9vw,42px)}
+  .flora main {flex:1}
+  .flora aside {display:none; position:absolute; inset:0 auto 0 0; width:min(260px,82%); z-index:4}
+  .flora.open aside,.flora.open .backdrop {display:flex}
+  .flora.open .backdrop {position:absolute; inset:0; background:#16271f66; z-index:3; width:100%}
+  .flora header {padding:9px 10px; gap:6px; font-size:14px}
+  .flora header button {display:flex; padding:7px}
+  .flora header i {font-size:11px; padding:4px 8px}
+  .flora .intro p {font-size:14px;margin:12px 6px 19px}
+  .flora .mark .blossom {width:44px;height:44px}
+  .flora .picks {grid-template-columns:1fr; max-width:390px}
+  .flora .picks button {flex-direction:row; align-items:center; padding:7px; border-radius:15px; gap:10px}
+  .flora .picks button>svg {display:block; position:static; margin:0 9px 0 auto}
+  .flora .picks .photo {width:57px; height:57px}
+  .flora article {flex-basis:76%}
+  .flora .bottom {padding-bottom:10px}
+  .flora .bottom small {font-size:11px}
+  .flora form {padding:6px 7px 6px 16px}
+  .flora form button {padding:9px}
+}

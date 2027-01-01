@@ -145,7 +145,7 @@ def parse_rule_search_filters(text: str) -> dict:
 
     flower_types = {
         "hồng": "hoa hồng",
-        "hướng dương": "hướng dương",
+        "hướng dương": "hoa hướng dương",
         "tulip": "tulip",
         "lan": "hoa lan",
         "cẩm tú cầu": "cẩm tú cầu",
@@ -154,7 +154,7 @@ def parse_rule_search_filters(text: str) -> dict:
         "cúc": "hoa cúc",
         "sen": "hoa sen",
         "mẫu đơn": "mẫu đơn",
-        "cát tường": "cát tường",
+        "cát tường": "hoa cát tường",
     }
     for kw, label in flower_types.items():
         if kw in norm:

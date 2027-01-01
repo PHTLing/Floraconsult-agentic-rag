@@ -431,6 +431,14 @@ def _build_review_message(draft: dict) -> tuple[str, Any]:
         f"- **{it['flower_name']}** × {it['quantity']}: {format_vnd(int(it['unit_price']) * int(it['quantity']))}"
         for it in items
     )
+    if settings.space_demo:
+        return (
+            f"**Kiểm tra đơn đặt thử**\n{items_lines}\n"
+            f"Phí giao hàng giả lập: {format_vnd(quote.final_fee)}\n"
+            f"Tổng cộng: **{format_vnd(total)}**\n\n"
+            "Đã điền sẵn người nhận và địa chỉ mẫu. Không cần nhập thông tin cá nhân.",
+            quote,
+        )
     ship_type_label = "Giao hỏa tốc" if quote.delivery_type == "EXPRESS" else "Giao tiêu chuẩn"
     pay_label = (
         "Thanh toán khi nhận hàng (COD)"
@@ -785,9 +793,6 @@ def checkout_node(state: AgentState) -> dict:
 
     # 7. Đủ toàn bộ thông tin -> Chuyển sang REVIEWING
     review_text, quote = _build_review_message(draft_dict)
-
-    if settings.space_demo:
-        review_text = "🧪 **Đơn mô phỏng • Không chuyển tiền**\n" + review_text
 
     if not quote.is_deliverable:
         draft_dict.pop("delivery_address", None)

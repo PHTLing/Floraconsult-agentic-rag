@@ -117,7 +117,7 @@ def detail_node(state: AgentState) -> dict:
         f"- **Thành phần hoa:** {d['components_text']}\n"
         f"- **Mô tả:** {d['description']}\n\n"
         + (
-            "Anh/chị muốn đặt mẫu này thì nhắn số lượng cùng thông tin nhận hàng nhé ạ 🌷"
+            "Chọn Đặt thử để sử dụng thông tin giao hàng giả lập nhé 🌷"
             if d["in_stock"]
             else "Mẫu này hiện tạm hết hoa tươi, anh/chị xem các mẫu tương tự hoặc nhắn em tìm mẫu khác nhé ạ!"
         )

@@ -1,13 +1,13 @@
 # 🌿 FloraConsult · Agentic RAG for flower shopping
 
-**[Deploy to Hugging Face Spaces](deploy/README.md)** · Vietnamese chat · React + FastAPI · Docker CPU demo
+**[Gradio setup](deploy/gradio.md)** · Vietnamese chat · LangGraph · ZeroGPU · Simulated checkout
 
 FloraConsult helps shoppers find flowers in Vietnamese, refine a shortlist and place an order. **LangGraph** carries context across turns. **Hybrid search** ranks bouquets, and **SQLite transactions** handle the materials needed to fulfill each order.
 
 [Architecture](#architecture) · [Retrieval](#hybrid-retrieval) · [Checkout](#checkout-and-fulfillment) · [Quickstart](#quickstart)
 
 > **Try this in the demo** · “Tìm bó hoa hồng tặng sinh nhật dưới 600k.”  
-> Then ask “Có mẫu nào rẻ hơn không?” in the same chat. Use fictional details and stop before confirming an order.
+> Then choose “Mẫu nào hợp nhất?” to compare the current suggestions or ask “Có mẫu nào rẻ hơn không?”. The Gradio demo fills in synthetic delivery details and simulates payment.
 
 Finding a relevant bouquet answers only half the question. Two arrangements can share the same stems, and a shop may have enough roses for one bouquet but too little filler for two. FloraConsult combines **hybrid retrieval** with **recipe-level inventory** so the assistant can explain the options before asking the shopper to confirm an order.
 
@@ -170,5 +170,8 @@ python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 
 ### Deployment
 
-Follow the [Space setup guide](deploy/README.md). Run `python deploy/prepare_space.py ../flora-space` first.
-The [Dockerfile](Dockerfile) builds from this clean export. Never push this repository or its raw databases directly to a Space.
+This branch serves [Gradio](space/) on a private ZeroGPU Space. The UI calls the Python handlers directly.
+Local CPU search uses FastEmbed, ChromaDB and SQLite FTS5. A separate PyTorch MiniLM pass compares the visible bouquets on demand. Groq is optional.
+
+Follow the [Gradio setup guide](deploy/gradio.md). Run `python deploy/prepare_space.py --gradio ../flora-gradio` first.
+Never push this repository or its raw databases directly to a Space. The React source and Docker build remain available for local development.
